@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: stg_orders
+    columns:                          
+      - name: order_id
+        tests:
+          - unique
+          - not_null
+      - name: customer_id
+        tests:
+          - not_null
+
+  - name: stg_customers
+    columns:
+      - name: customer_id
+        tests:
+          - unique
+          - not_null
+
+          #models: altında model adını (stg_orders, stg_customers) belirtiyoruz — dosya adını değil, model adını, tıpkı ref()'te kullandığımız gibi
+#columns: altında hangi kolonu test edeceğimizi seçiyoruz
+#unique → o kolonda tekrar eden değer var mı kontrol eder (SQL'de GROUP BY ... HAVING COUNT(*) > 1 mantığına benzer — Hafta 1'de yazdığın sorguyu hatırla)
+#not_null → o kolonda boş (NULL) değer var mı kontrol eder
+
+
+
+#dbt docs generate
