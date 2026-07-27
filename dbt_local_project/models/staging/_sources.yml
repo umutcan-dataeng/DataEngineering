@@ -1,0 +1,34 @@
+version: 2
+
+sources:
+  - name: olist_raw  #verilerin ismi bronze olabilir ya da
+    schema: default
+    database: workspace   #Schema ve database yerini belirtiyor konumu.
+    tables:
+      - name: olist_orders
+      - name: olist_customers
+
+      - name: olist_geolocation
+
+      - name: olist_order_items
+
+      - name: olist_payments
+
+      - name: olist_reviews
+
+      - name: olist_sellers
+
+      - name: olist_products
+
+      - name: olist_category
+
+
+#Yeşil/turkuaz SRC ikonu → source() ile tanımlanan ham tablo. Mavi MDL ikonu → senin yazdığın dbt modelleri. Oklar, hangi modelin hangisine bağımlı olduğunu gösteriyor — tam da ref()'in arka planda kurduğu graph bu.
+#Not: Bu görünüm sadece customers zincirini gösteriyor çünkü üstteki arama kutusuna 2+stg_customers+2 yazılmış (bu bir selector syntax — "stg_customers'tan 2 adım geriye, 2 adım ileriye git" demek). orders tarafı da var ama bu filtrede görünmüyor.
+#"Update Graph" butonu ne işe yarar?
+#Arama kutusuna yazdığın seçim kriterine göre grafiği yeniden çizer. dbt'de bu tip seçim ifadeleri (+model_adı+, model_adı+, +model_adı) hem dbt run --select içinde hem burada aynı mantıkla çalışır:
+
+#stg_customers → sadece o model
+#stg_customers+ → o model ve ona bağımlı olanlar (downstream, yani avg_delivery_by_state)
+#+stg_customers → o model ve onun bağımlı olduğu kaynaklar (upstream, yani olist_raw.olist_customers)
+#+stg_customers+ → her iki yönde de göster (senin şu anki durumun, ama 2+ ile mesafe sınırı da eklenmiş)
