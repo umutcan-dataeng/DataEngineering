@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: stg_articles
+    columns:
+      - name: link
+        tests:
+          - unique
+          - not_null
+      - name: title
+        tests:
+          - not_null
+      - name: published_at
+        tests:
+          - not_null
