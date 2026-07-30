@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+llama-index-core
+llama-index-vector-stores-postgres
+llama-index-embeddings-google-genai
+llama-index-llms-google-genai
+python-dotenv

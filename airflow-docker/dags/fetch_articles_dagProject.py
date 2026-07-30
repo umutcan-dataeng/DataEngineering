@@ -1,7 +1,117 @@
 from airflow.sdk import DAG
 from airflow.providers.databricks.operators.databricks import DatabricksRunNowOperator
 from airflow.providers.standard.operators.bash import BashOperator
+from airflow.providers.standard.operators.python import PythonOperator
 from datetime import datetime
+
+def embed_ve_kaydet():
+    from databricks import sql
+    from airflow.sdk import Variable
+    from llama_index.core import Document, VectorStoreIndex, StorageContext
+    from llama_index.core.node_parser import SentenceSplitter
+    from llama_index.vector_stores.postgres import PGVectorStore
+    from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
+    from llama_index.llms.google_genai import GoogleGenAI
+    from llama_index.core import Settings
+    import time
+    import psycopg2
+
+    GEMINI_API_KEY = Variable.get("gemini_api_key")
+    DATABRICKS_TOKEN = Variable.get("databricks_token")
+
+    # --- Gemini modellerini LlamaIndex'e tanıt ---
+    Settings.embed_model = GoogleGenAIEmbedding(
+        model_name="gemini-embedding-001",
+        api_key=GEMINI_API_KEY,
+        embed_batch_size=1,
+    )
+    Settings.llm = GoogleGenAI(
+        model="gemini-flash-latest",
+        api_key=GEMINI_API_KEY,
+    )
+
+    # --- Databricks'ten tam metinli makaleleri çek ---
+    connection = sql.connect(
+        server_hostname="dbc-d003f1d7-ca08.cloud.databricks.com",
+        http_path="/sql/1.0/warehouses/e0cdc8d66e7fab12",
+        access_token=DATABRICKS_TOKEN,
+    )
+    cursor = connection.cursor()
+    cursor.execute("""
+        SELECT link, title, domain, source, published_ts, full_text
+        FROM workspace.default.raw_articles
+        WHERE full_text IS NOT NULL
+    """)
+    makaleler = cursor.fetchall()
+    cursor.close()
+    connection.close()
+
+    print(f"{len(makaleler)} makale bulundu.")
+
+     # --- YENİ: pgvector'da zaten işlenmiş linkleri kontrol et ---
+    pg_conn = psycopg2.connect(
+        host="pgvector",
+        port=5432,
+        dbname="articles_vectordb",
+        user="rag_user",
+        password="rag_password",
+    )
+    pg_cursor = pg_conn.cursor()
+    pg_cursor.execute("SELECT DISTINCT metadata_->>'ref_doc_id' FROM data_article_embeddings")
+    islenmis_linkler = set(row[0] for row in pg_cursor.fetchall())
+    pg_cursor.close()
+    pg_conn.close()
+
+    print(f"{len(islenmis_linkler)} makale zaten işlenmiş.")
+
+    # --- Sadece YENİ makaleleri filtrele ---
+    yeni_makaleler = [m for m in makaleler if m[0] not in islenmis_linkler]
+    print(f"{len(yeni_makaleler)} yeni makale işlenecek.")
+
+    if not yeni_makaleler:
+        print("İşlenecek yeni makale yok, çıkılıyor.")
+        return
+
+    vector_store = PGVectorStore.from_params(
+        host="pgvector",
+        port=5432,
+        database="articles_vectordb",
+        user="rag_user",
+        password="rag_password",
+        table_name="article_embeddings",
+        embed_dim=3072,
+    )
+    storage_context = StorageContext.from_defaults(vector_store=vector_store)
+    splitter = SentenceSplitter(chunk_size=1024, chunk_overlap=200)
+
+    grup_boyutu = 5
+    for i in range(0, len(yeni_makaleler), grup_boyutu):
+        grup = yeni_makaleler[i:i+grup_boyutu]
+        documents = []
+        for link, title, domain, source, published_ts, full_text in grup:
+            documents.append(Document(
+                text=full_text,
+                metadata={
+                    "link": link,
+                    "title": title,
+                    "domain": domain,
+                    "source": source,
+                    "published_at": str(published_ts),
+                },
+                doc_id=link,
+            ))
+        try:
+            VectorStoreIndex.from_documents(
+                documents,
+                storage_context=storage_context,
+                transformations=[splitter],
+            )
+            print(f"Grup {i//grup_boyutu + 1} işlendi ({len(grup)} makale).")
+        except Exception as e:
+            print(f"Grup {i//grup_boyutu + 1} hata verdi: {e}")
+        time.sleep(20)
+
+    print("Tüm yeni makaleler işlendi.")
 
 with DAG(
     dag_id="fetch_articles_pipeline",
@@ -17,13 +127,18 @@ with DAG(
     )
 
     run_dbt_models = BashOperator(
-    task_id="run_dbt_models",
-    bash_command=(
-        "cd /opt/airflow/dbt_project && "
-        "rm -rf target && "
-        "dbt --no-partial-parse run --select stg_articles daily_article_counts "
-        "--profiles-dir /opt/airflow/dbt_project/dbt_profile"
-    ),
-)
+        task_id="run_dbt_models",
+        bash_command=(
+            "cd /opt/airflow/dbt_project && "
+            "rm -rf target && "
+            "dbt --no-partial-parse run --select stg_articles daily_article_counts "
+            "--profiles-dir /opt/airflow/dbt_project/dbt_profile"
+        ),
+    )
 
-    fetch_articles >> run_dbt_models
+    generate_embeddings = PythonOperator(
+        task_id="embed_ve_kaydet",
+        python_callable=embed_ve_kaydet,
+    )
+
+    fetch_articles >> run_dbt_models >> generate_embeddings

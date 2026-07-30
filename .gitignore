@@ -1,4 +1,4 @@
-# Airflow
+ # Airflow
 airflow-docker/.env
 airflow-docker/logs/
 airflow-docker/dags/__pycache__/
@@ -15,3 +15,7 @@ dbt_local_project/logs/
 
 # Python
 venv/
+
+rag_webapp/backend/.env
+Yeni Text Document.txt
+airflow-docker/dags/test_sorgu.py

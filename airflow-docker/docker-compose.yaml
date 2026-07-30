@@ -73,7 +73,7 @@ x-airflow-common:
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
     # WARNING: Use _PIP_ADDITIONAL_REQUIREMENTS option ONLY for a quick checks
     # for other purpose (development, test and especially production usage) build/extend Airflow image.
-    _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-beautifulsoup4 requests apache-airflow-providers-databricks apache-airflow-providers-dbt-cloud dbt-core dbt-databricks dbt-spark}
+    _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-beautifulsoup4 requests apache-airflow-providers-databricks apache-airflow-providers-dbt-cloud dbt-core dbt-databricks dbt-spark google-genai psycopg2-binary llama-index-core llama-index-vector-stores-postgres llama-index-embeddings-google-genai llama-index-llms-google-genai}
     # The following line can be used to set a custom config file, stored in the local config folder
     AIRFLOW_CONFIG: '/opt/airflow/config/airflow.cfg'
   volumes:
@@ -91,6 +91,25 @@ x-airflow-common:
       condition: service_healthy
 
 services:
+  pgvector:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: rag_user
+      POSTGRES_PASSWORD: rag_password
+      POSTGRES_DB: articles_vectordb
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgvector-data:/var/lib/postgresql/data
+  rag-backend:
+    build:
+      context: ../rag_webapp/backend
+    ports:
+      - "8001:8001"
+    env_file:
+      - ../rag_webapp/backend/.env
+    depends_on:
+      - pgvector
   postgres:
     image: postgres:16
     environment:
@@ -130,7 +149,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 30s
+      start_period: 90s 
     restart: always
     depends_on:
       <<: *airflow-common-depends-on
@@ -336,3 +355,4 @@ services:
 
 volumes:
   postgres-db-volume:
+  pgvector-data:
