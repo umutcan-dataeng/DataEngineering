@@ -167,7 +167,7 @@ with DAG(
         "cd /opt/airflow/dbt_project && "
         "rm -rf target && "
         "dbt --no-partial-parse run --select stg_articles daily_article_counts "
-        "--warn-error-options '{\"include\": [\"NoNodesForSelectionCriteria\"]}' "
+        "--warn-error-options '{\"error\": [\"NoNodesForSelectionCriteria\"]}' "
         "--profiles-dir /opt/airflow/dbt_project/dbt_profile"
     ),
 )
@@ -177,7 +177,7 @@ with DAG(
     bash_command=(
         "cd /opt/airflow/dbt_project && "
         "dbt --no-partial-parse test --select stg_articles daily_article_counts "
-        "--warn-error-options '{\"include\": [\"NoNodesForSelectionCriteria\"]}' "
+        "--warn-error-options '{\"error\": [\"NoNodesForSelectionCriteria\"]}' "
         "--profiles-dir /opt/airflow/dbt_project/dbt_profile"
     ),
 )
