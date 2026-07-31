@@ -4,6 +4,38 @@ from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.python import PythonOperator
 from datetime import datetime
 
+def hata_bildirimi_gonder(context):
+    import smtplib
+    from email.mime.text import MIMEText
+    from airflow.sdk import Variable
+
+    GMAIL_SIFRE = Variable.get("gmail_app_password")
+    gonderen = "umutcanokumus23@gmail.com"
+    alici = "umutcanokumus23@gmail.com"
+
+    task_id = context["task_instance"].task_id
+    dag_id = context["dag"].dag_id
+    calisma_tarihi = context["ts"]
+    log_url = context["task_instance"].log_url
+
+    mesaj_govdesi = (
+        f"Pipeline: {dag_id}\n"
+        f"Başarısız olan task: {task_id}\n"
+        f"Çalışma zamanı: {calisma_tarihi}\n"
+        f"Log linki: {log_url}\n"
+    )
+
+    msg = MIMEText(mesaj_govdesi)
+    msg["From"] = gonderen
+    msg["To"] = alici
+    msg["Subject"] = f"[HATA] Airflow: {dag_id} - {task_id}"
+
+    with smtplib.SMTP("smtp.gmail.com", 587) as server:
+        server.starttls()
+        server.login(gonderen, GMAIL_SIFRE)
+        server.send_message(msg)
+
+
 def embed_ve_kaydet():
     from databricks import sql
     from airflow.sdk import Variable
@@ -118,6 +150,9 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     schedule="@daily",
     catchup=False,
+    default_args={
+        "on_failure_callback": hata_bildirimi_gonder,
+    },
 ) as dag:
 
     fetch_articles = DatabricksRunNowOperator(
@@ -127,18 +162,29 @@ with DAG(
     )
 
     run_dbt_models = BashOperator(
-        task_id="run_dbt_models",
-        bash_command=(
-            "cd /opt/airflow/dbt_project && "
-            "rm -rf target && "
-            "dbt --no-partial-parse run --select stg_articles daily_article_counts "
-            "--profiles-dir /opt/airflow/dbt_project/dbt_profile"
-        ),
-    )
+    task_id="run_dbt_models",
+    bash_command=(
+        "cd /opt/airflow/dbt_project && "
+        "rm -rf target && "
+        "dbt --no-partial-parse run --select stg_articles daily_article_counts "
+        "--warn-error-options '{\"include\": [\"NoNodesForSelectionCriteria\"]}' "
+        "--profiles-dir /opt/airflow/dbt_project/dbt_profile"
+    ),
+)
+
+    run_dbt_tests = BashOperator(
+    task_id="run_dbt_tests",
+    bash_command=(
+        "cd /opt/airflow/dbt_project && "
+        "dbt --no-partial-parse test --select stg_articles daily_article_counts "
+        "--warn-error-options '{\"include\": [\"NoNodesForSelectionCriteria\"]}' "
+        "--profiles-dir /opt/airflow/dbt_project/dbt_profile"
+    ),
+)
 
     generate_embeddings = PythonOperator(
         task_id="embed_ve_kaydet",
         python_callable=embed_ve_kaydet,
     )
 
-    fetch_articles >> run_dbt_models >> generate_embeddings
+    fetch_articles >> run_dbt_models >> run_dbt_tests >> generate_embeddings

@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from llama_index.core import VectorStoreIndex, PromptTemplate
-from llama_index.vector_stores.postgres import PGVectorStore
+from llama_index.vector_stores.postgres  import PGVectorStore
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core import Settings

@@ -47,7 +47,7 @@ ArticlesPipeline/
 │   ├── config/airflow.cfg
 │   └── dags/
 │       ├── fetch_articles_dagProject.py   # ANA PIPELINE: fetch → dbt → embed
-│       ├── weekly_report_dag.py           # Haftalık Excel raporu + Gmail
+│       ├── weekly_report_dag-py           # Haftalık Excel raporu + Gmail
 │       ├── test_sorgu.py                  # RAG'i terminalden test eden script (DAG değil)
 │       ├── databricks_pipeline_dag.py     # Tekil Databricks delivery job tetikleyici
 │       ├── kitap_scraper_dag.py           # Deneme: books.toscrape.com scraper
