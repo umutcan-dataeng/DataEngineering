@@ -101,6 +101,7 @@ services:
       - "5433:5432"
     volumes:
       - pgvector-data:/var/lib/postgresql/data
+      - ./pgvector-init:/docker-entrypoint-initdb.d 
   rag-backend:
     build:
       context: ../rag_webapp/backend

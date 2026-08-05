@@ -3,6 +3,7 @@ from airflow.providers.databricks.operators.databricks import DatabricksRunNowOp
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.python import PythonOperator
 from datetime import datetime
+from collections import defaultdict  
 
 def hata_bildirimi_gonder(context):
     import smtplib
@@ -44,6 +45,7 @@ def embed_ve_kaydet():
     from llama_index.vector_stores.postgres import PGVectorStore
     from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
     from llama_index.llms.google_genai import GoogleGenAI
+    from llama_index.core.schema import TransformComponent
     from llama_index.core import Settings
     import time
     import psycopg2
@@ -61,6 +63,20 @@ def embed_ve_kaydet():
         model="gemini-flash-latest",
         api_key=GEMINI_API_KEY,
     )
+     # --- YENİ: chunk'lara sıra numarası ekleyen transform adımı ---
+    class ChunkSirasiEkle(TransformComponent):
+        def __call__(self, nodes, **kwargs):
+            toplamlar = defaultdict(int)
+            for node in nodes:
+                toplamlar[node.ref_doc_id] += 1
+
+            sayaclar = defaultdict(int)
+            for node in nodes:
+                ref_id = node.ref_doc_id
+                node.metadata["chunk_index"] = sayaclar[ref_id]
+                node.metadata["toplam_chunk"] = toplamlar[ref_id]
+                sayaclar[ref_id] += 1
+            return nodes
 
     # --- Databricks'ten tam metinli makaleleri çek ---
     connection = sql.connect(
@@ -136,7 +152,7 @@ def embed_ve_kaydet():
             VectorStoreIndex.from_documents(
                 documents,
                 storage_context=storage_context,
-                transformations=[splitter],
+                transformations=[splitter, ChunkSirasiEkle()],   # ← sadece bu satır değişti
             )
             print(f"Grup {i//grup_boyutu + 1} işlendi ({len(grup)} makale).")
         except Exception as e:
