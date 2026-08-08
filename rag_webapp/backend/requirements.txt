@@ -8,3 +8,5 @@ python-dotenv
 tzdata
 requests
 pyyaml
+pytest
+httpx
