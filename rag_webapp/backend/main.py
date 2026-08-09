@@ -38,6 +38,7 @@ from tools import (
     gunluk_kullanim_getir,
     sohbet_adini_guncelle,
     sohbet_sil,
+    mesaj_ve_sonrasini_sil,
     gunluk_kullanim_son_7_gun,
     cache_istatistikleri,
     admin_giris_logla,
@@ -57,6 +58,7 @@ from tools import (
     oncul_kaynagi_ozetle_async,
     begenmeme_uyarisi,
     arac_bazli_begenmeme_orani,
+    migrasyonlari_calistir,
 )
 
 DOGRULA_KOMUTU = "doğrula"
@@ -193,6 +195,10 @@ def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
     return FunctionAgent(tools=tools, llm=Settings.llm, system_prompt=prompt)
 
 app = FastAPI()
+
+@app.on_event("startup")
+def uygulama_baslarken():
+    migrasyonlari_calistir()
 
 app.add_middleware(
     CORSMiddleware,
@@ -365,6 +371,11 @@ def sohbet_baslik_guncelle(conversation_id: str, istek: BaslikGuncelleIstegi):
     sohbet_adini_guncelle(conversation_id, istek.baslik)
     return {"basarili": True}
 
+@app.delete("/sohbet/{conversation_id}/mesaj/{message_id}/sonrasi")
+def sohbet_mesaj_sonrasini_sil(conversation_id: str, message_id: str):
+    mesaj_ve_sonrasini_sil(conversation_id, message_id)
+    return {"basarili": True}
+
 
 @app.delete("/sohbet/{conversation_id}")
 def sohbet_sil_endpoint(conversation_id: str):
@@ -479,8 +490,9 @@ async def soru_sor_stream(istek: SoruIstegi):
     soru = istek.soru.strip()
     conversation_id = istek.conversation_id
 
+    kullanici_mesaj_id = None
     if conversation_id:
-        mesaj_kaydet(conversation_id, "user", soru)
+        kullanici_mesaj_id = mesaj_kaydet(conversation_id, "user", soru)
 
     chat_history = [
         ChatMessage(
@@ -496,6 +508,7 @@ async def soru_sor_stream(istek: SoruIstegi):
         if conversation_id:
             aktif_sohbeti_ayarla(conversation_id)
 
+        yield sse({"tip": "user_mesaj_id", "mesaj_id": kullanici_mesaj_id})
 
         token_sayaci = TokenCountingHandler()
         Settings.callback_manager = CallbackManager([token_sayaci])

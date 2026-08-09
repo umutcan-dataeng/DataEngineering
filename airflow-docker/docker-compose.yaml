@@ -101,7 +101,14 @@ services:
       - "5433:5432"
     volumes:
       - pgvector-data:/var/lib/postgresql/data
-      - ./pgvector-init:/docker-entrypoint-initdb.d 
+      - ./pgvector-init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag_user -d articles_vectordb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
   rag-backend:
     build:
       context: ../rag_webapp/backend
@@ -110,7 +117,15 @@ services:
     env_file:
       - ../rag_webapp/backend/.env
     depends_on:
-      - pgvector
+      pgvector:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
   postgres:
     image: postgres:16
     environment:

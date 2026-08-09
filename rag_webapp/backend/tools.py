@@ -22,6 +22,75 @@ PG_BAGLANTI = dict(
     password="rag_password",
 )
 
+SEMA_SQL = """
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS genel_cache (
+    anahtar TEXT PRIMARY KEY,
+    deger TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    baslik TEXT,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS son_kaynaklar JSONB;
+
+CREATE TABLE IF NOT EXISTS messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    rol TEXT NOT NULL,
+    icerik TEXT NOT NULL,
+    kaynaklar JSONB,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS araclar JSONB;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS geri_bildirim TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS geri_bildirim_yorumu TEXT;
+
+CREATE TABLE IF NOT EXISTS gunluk_kullanim (
+    tarih DATE PRIMARY KEY,
+    istek_sayisi INT NOT NULL DEFAULT 0
+);
+ALTER TABLE gunluk_kullanim ADD COLUMN IF NOT EXISTS token_toplam BIGINT NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS istek_loglari (
+    id SERIAL PRIMARY KEY,
+    zaman TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS admin_giris_loglari (
+    id SERIAL PRIMARY KEY,
+    zaman TIMESTAMP DEFAULT NOW()
+);
+ALTER TABLE admin_giris_loglari ADD COLUMN IF NOT EXISTS cihaz TEXT;
+ALTER TABLE admin_giris_loglari ADD COLUMN IF NOT EXISTS konum TEXT;
+
+CREATE TABLE IF NOT EXISTS sistem_ayarlari (
+    anahtar TEXT PRIMARY KEY,
+    deger TEXT
+);
+"""
+
+
+def migrasyonlari_calistir():
+    """
+    Uygulama her başladığında çalışır. Tüm tabloları/sütunları idempotent
+    şekilde (varsa dokunmadan, yoksa oluşturarak) günceller. Yeni bir sütun/tablo
+    eklemek için sadece yukarıdaki SEMA_SQL'i güncelle - manuel psql komutuna
+    gerek kalmaz.
+    """
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(SEMA_SQL)
+    conn.commit()
+    cur.close()
+    conn.close()
+    print("[MIGRATION] Şema kontrol edildi, güncel.")
+
 DATABRICKS_HOST = os.getenv("DATABRICKS_HOST")
 DATABRICKS_TOKEN_DOSYA = os.getenv("DATABRICKS_TOKEN")
 DOMAINS_YML_YOLU = "/Volumes/workspace/default/config_domain/domains.yml"
@@ -337,6 +406,27 @@ def sohbet_sil(conversation_id: str):
     conn = psycopg2.connect(**PG_BAGLANTI)
     cur = conn.cursor()
     cur.execute("DELETE FROM conversations WHERE id = %s", (conversation_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    
+def mesaj_ve_sonrasini_sil(conversation_id: str, message_id: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT created_at FROM messages WHERE id = %s AND conversation_id = %s",
+        (message_id, conversation_id),
+    )
+    satir = cur.fetchone()
+    if not satir:
+        cur.close()
+        conn.close()
+        return
+    zaman = satir[0]
+    cur.execute(
+        "DELETE FROM messages WHERE conversation_id = %s AND created_at >= %s",
+        (conversation_id, zaman),
+    )
     conn.commit()
     cur.close()
     conn.close()

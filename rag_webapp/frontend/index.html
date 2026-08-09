@@ -263,18 +263,93 @@ body.dark .sources { border-top-color:#30313a; }
 .geri-bildirim-btn { background:none; border:1px solid #ddd; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:13px; color:#888; margin-right:4px; }
 .geri-bildirim-btn.secili-begeni { background:#e8f5ee; border-color:#1a7f4b; color:#1a7f4b; }
 .geri-bildirim-btn.secili-begenmeme { background:#faece7; border-color:#993c1d; color:#993c1d; }
+#sohbet-arama-input::placeholder { color: #888; }
+#sohbet-arama-input:focus { border-color: #10a37f; }
+.skeleton-item {
+  height: 34px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #2d2d2d 25%, #3a3a3a 50%, #2d2d2d 75%);
+  background-size: 200% 100%;
+  animation: skeleton-yukleniyor 1.4s infinite;
+  margin-bottom: 6px;
+}
+@keyframes skeleton-yukleniyor {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.ornek-soru-btn {
+  padding: 8px 14px;
+  border-radius: 20px;
+  border: 1px solid #ddd;
+  background: white;
+  color: #444;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.ornek-soru-btn:hover { background: #f0efe8; border-color: #10a37f; color: #10a37f; }
+body.dark .ornek-soru-btn { background: #1f2023; border-color: #3a3b40; color: #ccc; }
+body.dark .ornek-soru-btn:hover { background: #26272b; }
+
+/* Sadece klavye ile gezinirken görünen focus halkası */
+:focus-visible {
+  outline: 2px solid #10a37f;
+  outline-offset: 2px;
+}
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid #10a37f;
+  outline-offset: 2px;
+}
+
+/* Sadece ekran okuyucular için, görsel olarak gizli metin */
+.gorsel-gizli {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* İçeriğe atla linki - Tab basınca ilk görünen şey */
+.icerige-atla {
+  position: absolute;
+  top: -40px; left: 8px;
+  background: #10a37f; color: white;
+  padding: 8px 14px; border-radius: 6px;
+  font-size: 13px; text-decoration: none;
+  z-index: 1000;
+  transition: top 0.15s;
+}
+.icerige-atla:focus { top: 8px; }
+
+/* Kontrast düzeltmeleri: #888/#777 açık gri metinler WCAG AA'yı bazı arka planlarda geçemiyor */
+.sources-title, .empty-state p { color: #6b6a63; }
+body.dark .empty-state p { color: #a8a8a8; }
+#kullanim-metin, #kullanim-sifirlanma { color: #b5b5b5; }
+
+/* Sohbet listesi öğeleri artık klavye ile odaklanabilir */
+.sohbet-baslik[tabindex]:focus-visible {
+  outline: 2px solid #10a37f;
+  outline-offset: -2px;
+  border-radius: 6px;
+}
 </style>
 </head>
 <body>
+<a href="#chat-area" class="icerige-atla">İçeriğe atla</a>
+<div id="durum-duyuru" class="gorsel-gizli" aria-live="polite" aria-atomic="true"></div>
 
-<aside id="sidebar">
+<aside id="sidebar" role="navigation" aria-label="Sohbet geçmişi">
   <div id="sidebar-header">
     <button id="yeni-sohbet-btn" onclick="yeniSohbetBaslat()">+ Yeni Sohbet</button>
+    <input id="sohbet-arama-input" type="text" placeholder="Sohbetlerde ara..." aria-label="Sohbetlerde ara" style="width:100%; margin-top:8px; padding:8px 10px; border-radius:8px; border:1px solid #444; background:#2d2d2d; color:#eee; font-size:13px; outline:none;">
   </div>
   <div id="sohbet-listesi"></div>
   <div id="sidebar-footer" style="padding:12px 16px; border-top:1px solid #333;">
     <div style="font-size:11px; color:#999; margin-bottom:4px;">Kullanım Limiti</div>
-    <div style="background:#333; border-radius:6px; height:6px; overflow:hidden; margin-bottom:4px;">
+    <div style="background:#333; border-radius:6px; height:6px; overflow:hidden; margin-bottom:4px;" role="progressbar" aria-label="Günlük kullanım limiti" id="kullanim-progressbar">
       <div id="kullanim-bar" style="background:#10a37f; height:100%; width:0%; transition:width 0.3s;"></div>
     </div>
     <div id="kullanim-metin" style="font-size:11px; color:#999;">-- / --</div>
@@ -284,36 +359,37 @@ body.dark .sources { border-top-color:#30313a; }
 </aside>
 
 <div id="main-chat">
-  <header>
+  <header role="banner">
     <h1>Makale Araştırma Asistanı</h1>
     <span class="badge">AI &amp; Teknoloji</span>
-    <button id="talimat-btn" onclick="talimatModalAc()">📝 Talimat</button>
-    <button id="admin-panel-btn" onclick="adminPaneliAc()" style="display:none; font-size:12px; padding:6px 12px; border-radius:8px; border:1px solid #ddd; background:white; color:#666; cursor:pointer;">🛠 Admin Paneli</button>
-    <button id="admin-btn" onclick="adminModalAc()">⚙ Admin</button>
+    <button id="talimat-btn" onclick="talimatModalAc()" aria-label="Ek talimat ekle">📝 Talimat</button>
+    <button id="admin-panel-btn" onclick="adminPaneliAc()" style="display:none; font-size:12px; padding:6px 12px; border-radius:8px; border:1px solid #ddd; background:white; color:#666; cursor:pointer;" aria-label="Admin panelini aç">🛠 Admin Paneli</button>
+    <button id="admin-btn" onclick="adminModalAc()" aria-label="Admin girişi">⚙ Admin</button>
   </header>
 
-  <div id="chat-area">
+  <main id="chat-area" role="main" aria-label="Sohbet mesajları" tabindex="-1">
     <div class="empty-state" id="empty-state">
       <h2>Bugün ne araştırmak istersin?</h2>
       <p>Toplanan makaleler arasında arama yapıp sana özetleyeyim.</p>
     </div>
-  </div>
+  </main>
 
   <div id="input-area">
     <div id="input-wrapper">
-      <textarea id="question-input" rows="1" placeholder="Bir konu veya teknoloji hakkında sor..."></textarea>
-      <button id="send-btn" onclick="soruGonder()">➤</button>
+      <textarea id="question-input" rows="1" placeholder="Bir konu veya teknoloji hakkında sor..." aria-label="Sorunu yaz"></textarea>
+      <button id="send-btn" onclick="soruGonder()" aria-label="Gönder">➤</button>
     </div>
   </div>
 </div>
 
-<div id="admin-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;">
+<div id="admin-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="admin-modal-baslik">
   <div id="admin-modal" style="background:white; border-radius:12px; padding:24px; width:320px; max-width:90%;">
 
     <div id="admin-giris-form">
-      <h3 style="font-size:15px; margin-bottom:12px;">Admin Girişi</h3>
+      <h3 id="admin-modal-baslik" style="font-size:15px; margin-bottom:12px;">Admin Girişi</h3>
+      <label for="admin-sifre-input" class="gorsel-gizli">Şifre</label>
       <input id="admin-sifre-input" type="password" placeholder="Şifre" style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:8px; font-size:13px; margin-bottom:10px;">
-      <div id="admin-hata" style="color:#c0392b; font-size:12px; margin-bottom:10px; display:none;">Hatalı şifre.</div>
+      <div id="admin-hata" style="color:#c0392b; font-size:12px; margin-bottom:10px; display:none;" role="alert">Hatalı şifre.</div>
       <div style="display:flex; gap:8px;">
         <button onclick="adminGirisYap()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Giriş</button>
         <button onclick="adminModalKapat()" style="flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; background:white; cursor:pointer;">İptal</button>
@@ -330,12 +406,13 @@ body.dark .sources { border-top-color:#30313a; }
   </div>
   
 </div>
-<div id="talimat-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;">
+<div id="talimat-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="talimat-baslik">
   <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-    <h3 style="font-size:15px; margin-bottom:8px;">Ek Talimat</h3>
+    <h3 id="talimat-baslik" style="font-size:15px; margin-bottom:8px;">Ek Talimat</h3>
     <p style="font-size:12px; color:#888; margin-bottom:12px;">
       Cevap üslubu/formatı için bir tercih belirtebilirsin (örn. "maddeler halinde yaz", "daha kısa cevaplar ver"). Bu, kaynak doğruluğu kurallarını etkilemez.
     </p>
+    <label for="talimat-input" class="gorsel-gizli">Ek talimat metni</label>
     <textarea id="talimat-input" rows="3" maxlength="300" style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:8px; font-size:13px; font-family:inherit; resize:vertical; margin-bottom:10px;" placeholder="Örn: Cevapları madde madde ver"></textarea>
     <div style="display:flex; gap:8px;">
       <button onclick="talimatKaydet()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Kaydet</button>
@@ -344,9 +421,10 @@ body.dark .sources { border-top-color:#30313a; }
   </div>
 </div>
 
-<div id="sohbet-adi-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;">
+<div id="sohbet-adi-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="sohbet-adi-baslik">
   <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-    <h3 style="font-size:15px; margin-bottom:12px;">Sohbet Adını Değiştir</h3>
+    <h3 id="sohbet-adi-baslik" style="font-size:15px; margin-bottom:12px;">Sohbet Adını Değiştir</h3>
+    <label for="sohbet-adi-input" class="gorsel-gizli">Sohbet adı</label>
     <input id="sohbet-adi-input" type="text" maxlength="100" style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:8px; font-size:13px; font-family:inherit; margin-bottom:14px;" placeholder="Sohbet adı">
     <div style="display:flex; gap:8px;">
       <button onclick="sohbetAdiniKaydet()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Kaydet</button>
@@ -355,9 +433,9 @@ body.dark .sources { border-top-color:#30313a; }
   </div>
 </div>
 
-<div id="sohbet-sil-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;">
+<div id="sohbet-sil-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="sohbet-sil-baslik">
   <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-    <h3 style="font-size:15px; margin-bottom:8px;">Sohbeti Sil</h3>
+    <h3 id="sohbet-sil-baslik" style="font-size:15px; margin-bottom:8px;">Sohbeti Sil</h3>
     <p style="font-size:13px; color:#888; margin-bottom:16px;">Bu sohbeti silmek istediğine emin misin? Bu işlem geri alınamaz.</p>
     <div style="display:flex; gap:8px;">
       <button onclick="sohbetSilOnayla()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#c0392b; color:white; cursor:pointer;">Sil</button>
@@ -366,9 +444,9 @@ body.dark .sources { border-top-color:#30313a; }
   </div>
 </div>
 
-<div id="cache-tek-sil-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:300; align-items:center; justify-content:center;">
+<div id="cache-tek-sil-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:300; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="cache-tek-sil-baslik">
   <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-    <h3 style="font-size:15px; margin-bottom:8px;">Cache Kaydını Sil</h3>
+    <h3 id="cache-tek-sil-baslik" style="font-size:15px; margin-bottom:8px;">Cache Kaydını Sil</h3>
     <p style="font-size:13px; color:#888; margin-bottom:16px;">Bu cache kaydını silmek istediğine emin misin?</p>
     <div style="display:flex; gap:8px;">
       <button onclick="cacheTekSilOnayla()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#c0392b; color:white; cursor:pointer;">Sil</button>
@@ -377,9 +455,9 @@ body.dark .sources { border-top-color:#30313a; }
   </div>
 </div>
 
-<div id="cache-tumunu-sil-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:300; align-items:center; justify-content:center;">
+<div id="cache-tumunu-sil-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:300; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="cache-tumunu-sil-baslik">
   <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-    <h3 style="font-size:15px; margin-bottom:8px;">Tüm Cache'i Sil</h3>
+    <h3 id="cache-tumunu-sil-baslik" style="font-size:15px; margin-bottom:8px;">Tüm Cache'i Sil</h3>
     <p style="font-size:13px; color:#888; margin-bottom:16px;">TÜM cache kayıtlarını silmek istediğine emin misin? Bu işlem geri alınamaz, özetler tekrar hesaplanacak.</p>
     <div style="display:flex; gap:8px;">
       <button onclick="cacheTumunuSilKesin()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#c0392b; color:white; cursor:pointer;">Tümünü Sil</button>
@@ -388,18 +466,19 @@ body.dark .sources { border-top-color:#30313a; }
   </div>
 </div>
 
-<div id="oturum-sona-erdi-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:400; align-items:center; justify-content:center;">
+<div id="oturum-sona-erdi-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:400; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="oturum-sona-erdi-baslik">
   <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-    <h3 style="font-size:15px; margin-bottom:8px;">Oturum Sona Erdi</h3>
+    <h3 id="oturum-sona-erdi-baslik" style="font-size:15px; margin-bottom:8px;">Oturum Sona Erdi</h3>
     <p style="font-size:13px; color:#888; margin-bottom:16px;">Admin oturumun sona erdi (muhtemelen sunucu yeniden başladı). Lütfen tekrar giriş yap.</p>
     <button onclick="oturumSonaErdiKapat()" style="width:100%; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Tamam</button>
   </div>
 </div>
 
-<div id="geri-bildirim-yorum-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:400; align-items:center; justify-content:center;">
+<div id="geri-bildirim-yorum-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:400; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="geri-bildirim-yorum-baslik">
   <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-    <h3 style="font-size:15px; margin-bottom:8px;">Neyi geliştirebiliriz?</h3>
+    <h3 id="geri-bildirim-yorum-baslik" style="font-size:15px; margin-bottom:8px;">Neyi geliştirebiliriz?</h3>
     <p style="font-size:12px; color:#888; margin-bottom:12px;">İsteğe bağlı - cevabın neden yetersiz olduğunu kısaca yazabilirsin.</p>
+    <label for="geri-bildirim-yorum-input" class="gorsel-gizli">Yorum</label>
     <textarea id="geri-bildirim-yorum-input" rows="3" maxlength="500" style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:8px; font-size:13px; font-family:inherit; resize:vertical; margin-bottom:10px;" placeholder="Örn: Yanlış kaynak, eksik bilgi, alakasız cevap..."></textarea>
     <div style="display:flex; gap:8px;">
       <button onclick="geriBildirimYorumGonder()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Gönder</button>
@@ -408,7 +487,36 @@ body.dark .sources { border-top-color:#30313a; }
   </div>
 </div>
 
-<div id="admin-panel-buyuk-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:200; align-items:center; justify-content:center;">
+<div id="mesaj-duzenle-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:400; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="mesaj-duzenle-baslik">
+  <div style="background:white; border-radius:12px; padding:24px; width:420px; max-width:90%;">
+    <h3 id="mesaj-duzenle-baslik" style="font-size:15px; margin-bottom:8px;">Mesajı Düzenle</h3>
+    <p style="font-size:12px; color:#888; margin-bottom:12px;">Düzenleyip gönderirsen, bu mesajdan sonraki tüm cevaplar silinir ve konuşma buradan yeniden devam eder.</p>
+    <label for="mesaj-duzenle-input" class="gorsel-gizli">Mesaj metni</label>
+    <textarea id="mesaj-duzenle-input" rows="4" style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:8px; font-size:13px; font-family:inherit; resize:vertical; margin-bottom:10px;"></textarea>
+    <div style="display:flex; gap:8px;">
+      <button onclick="mesajDuzenleGonder()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Kaydet ve Gönder</button>
+      <button onclick="mesajDuzenleModaliKapat()" style="flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; background:white; cursor:pointer;">İptal</button>
+    </div>
+  </div>
+</div>
+
+<div id="klavye-kisayollari-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:500; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="klavye-kisayollari-baslik">
+  <div style="background:white; border-radius:12px; padding:24px; width:380px; max-width:90%;">
+    <h3 id="klavye-kisayollari-baslik" style="font-size:15px; margin-bottom:16px;">Klavye Kısayolları</h3>
+    <div style="display:flex; flex-direction:column; gap:10px; font-size:13px;">
+      <div style="display:flex; justify-content:space-between;"><span>Mesaj gönder</span><code style="background:#f1efe8; padding:2px 8px; border-radius:4px;">Enter</code></div>
+      <div style="display:flex; justify-content:space-between;"><span>Yeni satır</span><code style="background:#f1efe8; padding:2px 8px; border-radius:4px;">Shift + Enter</code></div>
+      <div style="display:flex; justify-content:space-between;"><span>Geçmiş mesajlarda gez</span><code style="background:#f1efe8; padding:2px 8px; border-radius:4px;">↑ / ↓</code></div>
+      <div style="display:flex; justify-content:space-between;"><span>Sohbet ara</span><code style="background:#f1efe8; padding:2px 8px; border-radius:4px;">Ctrl + K</code></div>
+      <div style="display:flex; justify-content:space-between;"><span>Yeni sohbet</span><code style="background:#f1efe8; padding:2px 8px; border-radius:4px;">Ctrl + Shift + O</code></div>
+      <div style="display:flex; justify-content:space-between;"><span>Açık pencereyi kapat</span><code style="background:#f1efe8; padding:2px 8px; border-radius:4px;">Esc</code></div>
+      <div style="display:flex; justify-content:space-between;"><span>Bu listeyi göster</span><code style="background:#f1efe8; padding:2px 8px; border-radius:4px;">?</code></div>
+    </div>
+    <button onclick="klavyeKisayollariKapat()" style="width:100%; margin-top:18px; padding:8px; border-radius:8px; border:1px solid #ddd; background:white; cursor:pointer;">Kapat</button>
+  </div>
+</div>
+
+<div id="admin-panel-buyuk-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:200; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-label="Admin Paneli">
   <div style="background:#1a1a1a; color:#eee; border-radius:14px; width:900px; max-width:95%; height:80vh; display:flex; overflow:hidden;">
     <div style="width:200px; background:#141414; border-right:1px solid #2a2a2a; padding:16px 8px; flex-shrink:0; display:flex; flex-direction:column;">
       <div style="font-size:13px; font-weight:600; padding:8px 12px; margin-bottom:8px;">Admin Paneli</div>
@@ -426,12 +534,12 @@ body.dark .sources { border-top-color:#30313a; }
       <div id="admin-sekme-general">
         <h2 style="font-size:17px; margin-bottom:20px;">General</h2>
         <div style="margin-bottom:20px;">
-          <label style="font-size:12px; color:#999; display:block; margin-bottom:6px;">İsim Soyisim</label>
+          <label for="ayar-isim-input" style="font-size:12px; color:#999; display:block; margin-bottom:6px;">İsim Soyisim</label>
           <input id="ayar-isim-input" type="text" maxlength="100" style="width:100%; max-width:320px; padding:8px 10px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#eee; font-size:13px;">
         </div>
         <div style="margin-bottom:20px;">
-          <label style="font-size:12px; color:#999; display:block; margin-bottom:8px;">Görünüm</label>
-          <div style="display:flex; gap:8px;">
+          <div style="font-size:12px; color:#999; display:block; margin-bottom:8px;">Görünüm</div>
+          <div style="display:flex; gap:8px;" role="group" aria-label="Tema seçimi">
             <button class="tema-btn" data-tema="light" onclick="temaSec('light')" style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">☀ Light</button>
             <button class="tema-btn" data-tema="dark" onclick="temaSec('dark')" style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">🌙 Dark</button>
             <button class="tema-btn" data-tema="system" onclick="temaSec('system')" style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">🖥 System</button>
@@ -439,7 +547,7 @@ body.dark .sources { border-top-color:#30313a; }
           <div style="font-size:11px; color:#777; margin-top:8px;">System, şu an OS temanı yansıtır. Özel bir renk paleti ileride eklenebilir.</div>
         </div>
         <button onclick="genelAyarlariKaydet()" style="padding:8px 20px; border-radius:8px; border:none; background:#10a37f; color:white; cursor:pointer; font-size:13px;">Kaydet</button>
-        <div id="ayar-kaydedildi-mesaj" style="display:none; color:#10a37f; font-size:12px; margin-top:8px;">Kaydedildi.</div>
+        <div id="ayar-kaydedildi-mesaj" style="display:none; color:#10a37f; font-size:12px; margin-top:8px;" role="status">Kaydedildi.</div>
       </div>
 
       <div id="admin-sekme-account" style="display:none;">
@@ -466,17 +574,18 @@ body.dark .sources { border-top-color:#30313a; }
         <p style="font-size:12px; color:#888; margin-bottom:14px;">
          Databricks Volume'deki <code>config/domains.yml</code> dosyasını doğrudan düzenler. Kaydetmeden önce YAML sözdizimi doğrulanır.
         </p>
+        <label for="domains-yaml-textarea" class="gorsel-gizli">Domains YAML içeriği</label>
         <textarea id="domains-yaml-textarea" style="width:100%; height:400px; padding:12px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#eee; font-family:'Courier New', monospace; font-size:12.5px; resize:vertical; white-space:pre;"></textarea>
         <div style="display:flex; gap:8px; margin-top:12px;">
           <button onclick="domainsYamlKaydet()" style="padding:8px 20px; border-radius:8px; border:none; background:#10a37f; color:white; cursor:pointer; font-size:13px;">Kaydet</button>
           <button onclick="domainsYamlYenile()" style="padding:8px 20px; border-radius:8px; border:1px solid #444; background:transparent; color:#ccc; cursor:pointer; font-size:13px;">Yenile</button>
         </div>
-        <div id="domains-yaml-mesaj" style="display:none; font-size:12px; margin-top:10px; padding:8px 10px; border-radius:6px;"></div>
+        <div id="domains-yaml-mesaj" style="display:none; font-size:12px; margin-top:10px; padding:8px 10px; border-radius:6px;" role="status"></div>
       </div>
       
       <div id="admin-sekme-feedback" style="display:none;">
         <h2 style="font-size:17px; margin-bottom:16px;">Feedback</h2>
-        <div id="admin-feedback-uyari" style="display:none; background:#3b1f0d; border:1px solid #c07a1a; color:#facc15; font-size:12.5px; padding:10px 12px; border-radius:8px; margin-bottom:16px;"></div>
+        <div id="admin-feedback-uyari" style="display:none; background:#3b1f0d; border:1px solid #c07a1a; color:#facc15; font-size:12.5px; padding:10px 12px; border-radius:8px; margin-bottom:16px;" role="alert"></div>
         <div id="admin-feedback-istatistik"></div>
         <div id="admin-feedback-listesi" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
       </div>
@@ -491,12 +600,43 @@ const API_BASE = "http://localhost:8001";
 
 let konusmaGecmisi = [];
 let currentConversationId = null;
+let mesajGecmisi = [];
+let mesajGecmisiIndex = -1;
+let mesajTaslak = "";
+let tumSohbetler = [];
+let sonOdaklananEleman = null;
 
 const chatArea = document.getElementById("chat-area");
 const input = document.getElementById("question-input");
 const sendBtn = document.getElementById("send-btn");
 const emptyState = document.getElementById("empty-state");
 const sohbetListesi = document.getElementById("sohbet-listesi");
+const durumDuyuru = document.getElementById("durum-duyuru");
+
+function duyuruYap(metin) {
+  durumDuyuru.textContent = "";
+  setTimeout(() => { durumDuyuru.textContent = metin; }, 50);
+}
+
+// ---------- MODAL YARDIMCILARI (odak yönetimi + odak tuzağı) ----------
+
+function modalAc(overlayId) {
+  sonOdaklananEleman = document.activeElement;
+  const overlay = document.getElementById(overlayId);
+  overlay.style.display = "flex";
+  const odaklanabilirler = overlay.querySelectorAll(
+    'button, input, textarea, a[href], [tabindex]:not([tabindex="-1"])'
+  );
+  if (odaklanabilirler.length > 0) odaklanabilirler[0].focus();
+}
+
+function modalKapat(overlayId) {
+  document.getElementById(overlayId).style.display = "none";
+  if (sonOdaklananEleman) {
+    sonOdaklananEleman.focus();
+    sonOdaklananEleman = null;
+  }
+}
 
 input.addEventListener("input", () => {
   input.style.height = "auto";
@@ -507,8 +647,38 @@ input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     soruGonder();
+    return;
+  }
+
+  const imlecBasta = input.selectionStart === 0 && input.selectionEnd === 0;
+  const imlecSonda = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+
+  if (e.key === "ArrowUp" && imlecBasta && mesajGecmisi.length > 0) {
+    e.preventDefault();
+    if (mesajGecmisiIndex === -1) {
+      mesajTaslak = input.value;
+      mesajGecmisiIndex = mesajGecmisi.length - 1;
+    } else if (mesajGecmisiIndex > 0) {
+      mesajGecmisiIndex--;
+    }
+    input.value = mesajGecmisi[mesajGecmisiIndex];
+    input.dispatchEvent(new Event("input"));
+    input.setSelectionRange(0, 0);
+  } else if (e.key === "ArrowDown" && imlecSonda && mesajGecmisiIndex !== -1) {
+    e.preventDefault();
+    if (mesajGecmisiIndex < mesajGecmisi.length - 1) {
+      mesajGecmisiIndex++;
+      input.value = mesajGecmisi[mesajGecmisiIndex];
+    } else {
+      mesajGecmisiIndex = -1;
+      input.value = mesajTaslak;
+    }
+    input.dispatchEvent(new Event("input"));
+    const uzunluk = input.value.length;
+    input.setSelectionRange(uzunluk, uzunluk);
   }
 });
+
 let geriBildirimBekleyenMesajId = null;
 
 function geriBildirimAlaniOlustur(mesajId, mevcutTip) {
@@ -519,11 +689,13 @@ function geriBildirimAlaniOlustur(mesajId, mevcutTip) {
   const begeniBtn = document.createElement("button");
   begeniBtn.className = "geri-bildirim-btn" + (mevcutTip === "begeni" ? " secili-begeni" : "");
   begeniBtn.textContent = "👍";
+  begeniBtn.setAttribute("aria-label", "Bu cevabı beğendim");
   begeniBtn.onclick = () => geriBildirimGonder(mesajId, "begeni", div);
 
   const begenmemeBtn = document.createElement("button");
   begenmemeBtn.className = "geri-bildirim-btn" + (mevcutTip === "begenmeme" ? " secili-begenmeme" : "");
   begenmemeBtn.textContent = "👎";
+  begenmemeBtn.setAttribute("aria-label", "Bu cevabı beğenmedim");
   begenmemeBtn.onclick = () => geriBildirimBaslat(mesajId, div);
 
   div.appendChild(begeniBtn);
@@ -543,6 +715,7 @@ async function geriBildirimGonder(mesajId, tip, konteynerDiv, yorum) {
     });
     const hedefBtn = konteynerDiv.querySelector(tip === "begeni" ? ".geri-bildirim-btn:first-child" : ".geri-bildirim-btn:last-child");
     if (hedefBtn) hedefBtn.classList.add(tip === "begeni" ? "secili-begeni" : "secili-begenmeme");
+    duyuruYap(tip === "begeni" ? "Cevap beğenildi olarak işaretlendi" : "Cevap beğenilmedi olarak işaretlendi");
   } catch (err) {
     console.error("Geri bildirim gönderilemedi:", err);
   }
@@ -551,7 +724,7 @@ async function geriBildirimGonder(mesajId, tip, konteynerDiv, yorum) {
 function geriBildirimBaslat(mesajId, konteynerDiv) {
   geriBildirimBekleyenMesajId = { mesajId, konteynerDiv };
   document.getElementById("geri-bildirim-yorum-input").value = "";
-  document.getElementById("geri-bildirim-yorum-overlay").style.display = "flex";
+  modalAc("geri-bildirim-yorum-overlay");
 }
 
 function geriBildirimYorumGonder() {
@@ -559,7 +732,7 @@ function geriBildirimYorumGonder() {
   const yorum = document.getElementById("geri-bildirim-yorum-input").value.trim();
   const { mesajId, konteynerDiv } = geriBildirimBekleyenMesajId;
   geriBildirimGonder(mesajId, "begenmeme", konteynerDiv, yorum);
-  document.getElementById("geri-bildirim-yorum-overlay").style.display = "none";
+  modalKapat("geri-bildirim-yorum-overlay");
   geriBildirimBekleyenMesajId = null;
 }
 
@@ -567,22 +740,85 @@ function geriBildirimYorumAtla() {
   if (!geriBildirimBekleyenMesajId) return;
   const { mesajId, konteynerDiv } = geriBildirimBekleyenMesajId;
   geriBildirimGonder(mesajId, "begenmeme", konteynerDiv);
-  document.getElementById("geri-bildirim-yorum-overlay").style.display = "none";
+  modalKapat("geri-bildirim-yorum-overlay");
   geriBildirimBekleyenMesajId = null;
 }
 
+function geriBildirimYorumIptal() {
+  modalKapat("geri-bildirim-yorum-overlay");
+  geriBildirimBekleyenMesajId = null;
+}
+
+let duzenlenecekMesajId = null;
+
+function mesajDuzenlemeyeBaslat(mesajId, mevcutMetin) {
+  duzenlenecekMesajId = mesajId;
+  document.getElementById("mesaj-duzenle-input").value = mevcutMetin;
+  modalAc("mesaj-duzenle-overlay");
+}
+
+function mesajDuzenleModaliKapat() {
+  modalKapat("mesaj-duzenle-overlay");
+  duzenlenecekMesajId = null;
+}
+
+async function mesajDuzenleGonder() {
+  const yeniMetin = document.getElementById("mesaj-duzenle-input").value.trim();
+  if (!yeniMetin || !duzenlenecekMesajId || !currentConversationId) return;
+
+  const mesajId = duzenlenecekMesajId;
+  mesajDuzenleModaliKapat();
+
+  try {
+    await fetch(`${API_BASE}/sohbet/${currentConversationId}/mesaj/${mesajId}/sonrasi`, {
+      method: "DELETE",
+    });
+  } catch (err) {
+    console.error("Mesaj silinemedi:", err);
+    return;
+  }
+
+  await sohbetiAc(currentConversationId);
+  input.value = yeniMetin;
+  soruGonder();
+}
+
+function kullaniciMesajinaDuzenleEkle(msgDiv, mesajId, mesajMetni) {
+  const bubble = msgDiv.querySelector(".bubble");
+  if (!bubble || bubble.querySelector(".mesaj-duzenle-btn")) return;
+  const duzenleBtn = document.createElement("button");
+  duzenleBtn.className = "mesaj-duzenle-btn";
+  duzenleBtn.textContent = "✎ Düzenle";
+  duzenleBtn.setAttribute("aria-label", "Bu mesajı düzenle");
+  duzenleBtn.style.cssText = "margin-top:6px; font-size:10.5px; padding:2px 8px; border-radius:6px; border:1px solid #555; background:transparent; color:#bbb; cursor:pointer; display:block;";
+  duzenleBtn.onclick = () => mesajDuzenlemeyeBaslat(mesajId, mesajMetni);
+  bubble.appendChild(duzenleBtn);
+}
+
 function mesajEkle(rol, icerik, kaynaklar, kullanilanToollar, mesajId, mevcutGeriBildirim) {
-  if (emptyState) emptyState.style.display = "none";
+  const guncelEmptyState = document.getElementById("empty-state");
+  if (guncelEmptyState) guncelEmptyState.remove();
 
   const msgDiv = document.createElement("div");
   msgDiv.className = "message " + rol;
 
   const avatar = document.createElement("div");
   avatar.className = "avatar";
+  avatar.setAttribute("aria-hidden", "true");
   avatar.textContent = rol === "user" ? "S" : "AI";
 
   const bubble = document.createElement("div");
   bubble.className = "bubble";
+
+  if (rol === "user" && mesajId) {
+    const duzenleBtn = document.createElement("button");
+    duzenleBtn.className = "mesaj-duzenle-btn";
+    duzenleBtn.textContent = "✎ Düzenle";
+    duzenleBtn.setAttribute("aria-label", "Bu mesajı düzenle");
+    duzenleBtn.style.cssText = "margin-top:6px; font-size:10.5px; padding:2px 8px; border-radius:6px; border:1px solid #555; background:transparent; color:#bbb; cursor:pointer; display:block;";
+    duzenleBtn.onclick = () => mesajDuzenlemeyeBaslat(mesajId, icerik);
+    bubble.appendChild(duzenleBtn);
+  }
 
   if (rol === "assistant") {
     bubble.innerHTML = marked.parse(icerik);
@@ -602,7 +838,9 @@ function mesajEkle(rol, icerik, kaynaklar, kullanilanToollar, mesajId, mevcutGer
       a.className = "source-link";
       a.href = k.link;
       a.target = "_blank";
+      a.rel = "noopener noreferrer";
       a.textContent = "↗ " + k.title;
+      a.setAttribute("aria-label", `${k.title} (yeni sekmede açılır)`);
       srcDiv.appendChild(a);
     });
     bubble.appendChild(srcDiv);
@@ -633,9 +871,9 @@ function mesajEkle(rol, icerik, kaynaklar, kullanilanToollar, mesajId, mevcutGer
 
   if (rol === "assistant") {
     if (mesajId) {
-    bubble.appendChild(geriBildirimAlaniOlustur(mesajId, mevcutGeriBildirim));
+      bubble.appendChild(geriBildirimAlaniOlustur(mesajId, mevcutGeriBildirim));
     }
-     const dogrulaBtn = document.createElement("button");
+    const dogrulaBtn = document.createElement("button");
     dogrulaBtn.textContent = "✓ Doğrula";
     dogrulaBtn.style.cssText = "margin-top:10px; font-size:11px; padding:4px 10px; border-radius:6px; border:1px solid #ddd; background:white; color:#666; cursor:pointer; display:block;";
     dogrulaBtn.onclick = () => dogrulaTikla(dogrulaBtn);
@@ -656,11 +894,12 @@ function yaziyorGoster() {
 
   const avatar = document.createElement("div");
   avatar.className = "avatar";
+  avatar.setAttribute("aria-hidden", "true");
   avatar.textContent = "AI";
 
   const bubble = document.createElement("div");
   bubble.className = "bubble";
-  bubble.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+  bubble.innerHTML = '<div class="typing" role="status" aria-label="Yanıt hazırlanıyor"><span></span><span></span><span></span></div>';
 
   msgDiv.appendChild(avatar);
   msgDiv.appendChild(bubble);
@@ -679,9 +918,22 @@ async function sohbetleriYukle() {
   try {
     const response = await fetch(`${API_BASE}/sohbetler`);
     const data = await response.json();
-    sohbetListesiniCiz(data.sohbetler);
+    tumSohbetler = data.sohbetler;
+    sohbetListesiniFiltreleVeCiz();
   } catch (err) {
     console.error("Sohbetler yüklenemedi:", err);
+  }
+}
+
+function sohbetListesiniFiltreleVeCiz() {
+  const arama = document.getElementById("sohbet-arama-input").value.trim().toLowerCase();
+  const filtrelenmis = arama
+    ? tumSohbetler.filter(s => (s.baslik || "").toLowerCase().includes(arama))
+    : tumSohbetler;
+  sohbetListesiniCiz(filtrelenmis);
+
+  if (arama && filtrelenmis.length === 0) {
+    sohbetListesi.innerHTML = '<div style="padding:12px; font-size:12.5px; color:#777; text-align:center;">Eşleşen sohbet bulunamadı.</div>';
   }
 }
 
@@ -694,7 +946,17 @@ function sohbetListesiniCiz(sohbetler) {
     const baslikSpan = document.createElement("span");
     baslikSpan.className = "sohbet-baslik";
     baslikSpan.textContent = s.baslik || "Yeni sohbet";
+    baslikSpan.setAttribute("role", "button");
+    baslikSpan.setAttribute("tabindex", "0");
+    baslikSpan.setAttribute("aria-label", `Sohbeti aç: ${s.baslik || "Yeni sohbet"}`);
+    if (s.id === currentConversationId) baslikSpan.setAttribute("aria-current", "true");
     baslikSpan.onclick = () => sohbetiAc(s.id);
+    baslikSpan.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        sohbetiAc(s.id);
+      }
+    };
 
     const aksiyonlar = document.createElement("div");
     aksiyonlar.className = "sohbet-aksiyonlar";
@@ -703,12 +965,14 @@ function sohbetListesiniCiz(sohbetler) {
     duzenleBtn.className = "sohbet-aksiyon-btn";
     duzenleBtn.textContent = "✎";
     duzenleBtn.title = "Adını değiştir";
+    duzenleBtn.setAttribute("aria-label", `${s.baslik || "Sohbet"} adını değiştir`);
     duzenleBtn.onclick = (e) => { e.stopPropagation(); sohbetAdiniDuzenle(s.id, s.baslik || ""); };
 
     const silBtn = document.createElement("button");
     silBtn.className = "sohbet-aksiyon-btn";
     silBtn.textContent = "🗑";
     silBtn.title = "Sohbeti sil";
+    silBtn.setAttribute("aria-label", `${s.baslik || "Sohbet"} sohbetini sil`);
     silBtn.onclick = (e) => { e.stopPropagation(); sohbetiSil(s.id); };
 
     aksiyonlar.appendChild(duzenleBtn);
@@ -725,11 +989,11 @@ let silinecekSohbetId = null;
 function sohbetAdiniDuzenle(conversationId, mevcutBaslik) {
   duzenlenecekSohbetId = conversationId;
   document.getElementById("sohbet-adi-input").value = mevcutBaslik;
-  document.getElementById("sohbet-adi-overlay").style.display = "flex";
+  modalAc("sohbet-adi-overlay");
 }
 
 function sohbetAdiModaliKapat() {
-  document.getElementById("sohbet-adi-overlay").style.display = "none";
+  modalKapat("sohbet-adi-overlay");
   duzenlenecekSohbetId = null;
 }
 
@@ -751,11 +1015,11 @@ async function sohbetAdiniKaydet() {
 
 function sohbetiSil(conversationId) {
   silinecekSohbetId = conversationId;
-  document.getElementById("sohbet-sil-overlay").style.display = "flex";
+  modalAc("sohbet-sil-overlay");
 }
 
 function sohbetSilModaliKapat() {
-  document.getElementById("sohbet-sil-overlay").style.display = "none";
+  modalKapat("sohbet-sil-overlay");
   silinecekSohbetId = null;
 }
 
@@ -775,7 +1039,6 @@ async function sohbetSilOnayla() {
   }
 }
 
-
 async function sohbetiAc(conversationId) {
   currentConversationId = conversationId;
 
@@ -787,7 +1050,7 @@ async function sohbetiAc(conversationId) {
     const data = await response.json();
 
     if (data.mesajlar.length === 0) {
-      chatArea.innerHTML = '<div class="empty-state"><h2>Bugün ne araştırmak istersin?</h2><p>Toplanan makaleler arasında arama yapıp sana özetleyeyim.</p></div>';
+      chatArea.innerHTML = bosDurumHtmlUret();
     } else {
       data.mesajlar.forEach(m => {
         mesajEkle(m.rol, m.icerik, m.kaynaklar, m.araclar, m.id, m.geri_bildirim);
@@ -801,20 +1064,47 @@ async function sohbetiAc(conversationId) {
   sohbetleriYukle();
 }
 
+function bosDurumHtmlUret() {
+  return `
+    <div class="empty-state" id="empty-state">
+      <h2>Bugün ne araştırmak istersin?</h2>
+      <p>Toplanan makaleler arasında arama yapıp sana özetleyeyim.</p>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:20px; max-width:520px; margin-left:auto; margin-right:auto;">
+        <button class="ornek-soru-btn" onclick="ornekSoruSec('AI agent hakkında ne var')">AI agent hakkında ne var</button>
+        <button class="ornek-soru-btn" onclick="ornekSoruSec('Son 5 makaleyi özetle')">Son 5 makaleyi özetle</button>
+        <button class="ornek-soru-btn" onclick="ornekSoruSec('Bu hafta kaç makale eklendi')">Bu hafta kaç makale eklendi</button>
+        <button class="ornek-soru-btn" onclick="ornekSoruSec('TechCrunch\\'ta neler var')">TechCrunch'ta neler var</button>
+      </div>
+    </div>
+  `;
+}
+
+function ornekSoruSec(soru) {
+  input.value = soru;
+  input.dispatchEvent(new Event("input"));
+  input.focus();
+}
+
 function yeniSohbetBaslat() {
   currentConversationId = null;
   konusmaGecmisi = [];
-  chatArea.innerHTML = '<div class="empty-state"><h2>Bugün ne araştırmak istersin?</h2><p>Toplanan makaleler arasında arama yapıp sana özetleyeyim.</p></div>';
+  chatArea.innerHTML = bosDurumHtmlUret();
   sohbetleriYukle();
 }
 
 // ---------- SORU GÖNDERME ----------
+
 function kullanimBarGuncelle(data) {
   const yuzde = Math.min(100, Math.round((data.kullanilan / data.limit) * 100));
   const bar = document.getElementById("kullanim-bar");
   bar.style.width = yuzde + "%";
   bar.style.background = yuzde > 90 ? "#c0392b" : (yuzde > 70 ? "#BA7517" : "#10a37f");
   document.getElementById("kullanim-metin").textContent = `${data.kullanilan} / ${data.limit} istek`;
+  const progressbar = document.getElementById("kullanim-progressbar");
+  progressbar.setAttribute("aria-valuenow", String(yuzde));
+  progressbar.setAttribute("aria-valuemin", "0");
+  progressbar.setAttribute("aria-valuemax", "100");
+  progressbar.setAttribute("aria-valuetext", `${data.kullanilan} / ${data.limit} istek kullanıldı`);
 
   if (data.sifirlanma_zamani) {
     const sifirlanma = new Date(data.sifirlanma_zamani);
@@ -832,16 +1122,19 @@ async function kullanimLimitiYukle() {
     console.error("Kullanım limiti yüklenemedi:", err);
   }
 }
+
 function canliBalonOlustur() {
-  if (emptyState) emptyState.style.display = "none";
+  const guncelEmptyState = document.getElementById("empty-state");
+  if (guncelEmptyState) guncelEmptyState.remove();
   const msgDiv = document.createElement("div");
   msgDiv.className = "message assistant";
   const avatar = document.createElement("div");
   avatar.className = "avatar";
+  avatar.setAttribute("aria-hidden", "true");
   avatar.textContent = "AI";
   const bubble = document.createElement("div");
   bubble.className = "bubble";
-  bubble.innerHTML = '<div class="arac-rozeti" style="font-size:11px; color:#888; margin-bottom:6px;"></div><div class="canli-metin"></div>';
+  bubble.innerHTML = '<div class="arac-rozeti" style="font-size:11px; color:#888; margin-bottom:6px;" role="status"></div><div class="canli-metin"></div>';
   msgDiv.appendChild(avatar);
   msgDiv.appendChild(bubble);
   chatArea.appendChild(msgDiv);
@@ -871,7 +1164,9 @@ function balonuTamamla(bubble, olay) {
       a.className = "source-link";
       a.href = k.link;
       a.target = "_blank";
+      a.rel = "noopener noreferrer";
       a.textContent = "↗ " + k.title;
+      a.setAttribute("aria-label", `${k.title} (yeni sekmede açılır)`);
       srcDiv.appendChild(a);
     });
     bubble.appendChild(srcDiv);
@@ -912,11 +1207,19 @@ function balonuTamamla(bubble, olay) {
   dogrulaBtn.style.cssText = "margin-top:10px; font-size:11px; padding:4px 10px; border-radius:6px; border:1px solid #ddd; background:white; color:#666; cursor:pointer; display:block;";
   dogrulaBtn.onclick = () => dogrulaTikla(dogrulaBtn);
   bubble.appendChild(dogrulaBtn);
+
+  duyuruYap("Yeni cevap geldi.");
 }
 
 async function soruGonder() {
   const soru = input.value.trim();
   if (!soru) return;
+
+  if (mesajGecmisi[mesajGecmisi.length - 1] !== soru) {
+    mesajGecmisi.push(soru);
+  }
+  mesajGecmisiIndex = -1;
+  mesajTaslak = "";
 
   if (!currentConversationId) {
     try {
@@ -929,7 +1232,7 @@ async function soruGonder() {
     }
   }
 
-  mesajEkle("user", soru);
+  const kullaniciMsgDiv = mesajEkle("user", soru);
   konusmaGecmisi.push({ rol: "user", icerik: soru });
 
   input.value = "";
@@ -950,6 +1253,9 @@ async function soruGonder() {
         kullanici_talimati: kullaniciTalimati || null,
       }),
     });
+    if (!response.ok) {
+      throw new Error(String(response.status));
+    }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -966,8 +1272,9 @@ async function soruGonder() {
       for (const parca of parcalar) {
         if (!parca.startsWith("data: ")) continue;
         const olay = JSON.parse(parca.slice(6));
-
-        if (olay.tip === "tool_start") {
+        if (olay.tip === "user_mesaj_id") {
+          kullaniciMesajinaDuzenleEkle(kullaniciMsgDiv, olay.mesaj_id, soru);
+        } else if (olay.tip === "tool_start") {
           aracRozetiGuncelle(bubble, `🔎 ${olay.tool} çalışıyor...`);
         } else if (olay.tip === "token") {
           biriktirilenMetin += olay.metin;
@@ -983,18 +1290,27 @@ async function soruGonder() {
     }
   } catch (err) {
     console.error(err);
-    bubble.querySelector(".canli-metin").textContent = "Bir hata oluştu, sunucuya ulaşılamıyor.";
+    let hataMetni = "Bir hata oluştu, sunucuya ulaşılamıyor.";
+    if (err instanceof TypeError) {
+      hataMetni = "⚠ Sunucuya bağlanılamıyor. İnternet bağlantını veya backend'in çalışıp çalışmadığını kontrol et.";
+    } else if (err.message && err.message.includes("429")) {
+      hataMetni = "⚠ Günlük kullanım kotası dolmuş olabilir. Sol alttaki Kullanım Limiti'ni kontrol et.";
+    } else if (err.message && err.message.startsWith("5")) {
+      hataMetni = "⚠ Sunucuda bir hata oluştu. Birkaç saniye sonra tekrar dene.";
+    }
+    bubble.querySelector(".canli-metin").textContent = hataMetni;
+    duyuruYap(hataMetni);
   } finally {
     sendBtn.disabled = false;
   }
 }
+
 // ---------- ADMİN ----------
 
 let adminToken = localStorage.getItem("adminToken") || null;
 document.getElementById("admin-panel-btn").style.display = adminToken ? "inline-block" : "none";
 
 function adminModalAc() {
-  document.getElementById("admin-overlay").style.display = "flex";
   if (adminToken) {
     document.getElementById("admin-giris-form").style.display = "none";
     document.getElementById("admin-panel-icerik").style.display = "block";
@@ -1002,53 +1318,11 @@ function adminModalAc() {
     document.getElementById("admin-giris-form").style.display = "block";
     document.getElementById("admin-panel-icerik").style.display = "none";
   }
-}
-
-async function adminIstatistikleriYukle() {
-  document.getElementById("admin-istatistik-yukleniyor").style.display = "block";
-  document.getElementById("admin-istatistik-icerik").style.display = "none";
-
-  try {
-    const response = await fetch(`${API_BASE}/admin/istatistikler`, {
-      headers: { "Authorization": `Bearer ${adminToken}` },
-    });
-    if (!response.ok) throw new Error("yetkisiz veya hata");
-    const data = await response.json();
-
-    document.getElementById("admin-kota-metin").textContent =
-      `${data.kota.kullanilan} / ${data.kota.limit} istek (${data.kota.kalan} kaldı)`;
-    const sifirlanma = new Date(data.kota.sifirlanma_zamani);
-    document.getElementById("admin-kota-sifirlanma").textContent =
-      `Sıfırlanma: ${sifirlanma.toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`;
-
-    const gunlukDiv = document.getElementById("admin-son-7-gun");
-    gunlukDiv.innerHTML = "";
-    if (data.son_7_gun.length === 0) {
-      gunlukDiv.textContent = "Henüz veri yok.";
-    } else {
-      data.son_7_gun.forEach(g => {
-        const satir = document.createElement("div");
-        satir.style.cssText = "display:flex; justify-content:space-between; padding:2px 0; color:#555;";
-        satir.innerHTML = `<span>${g.tarih}</span><span>${g.istek_sayisi} istek</span>`;
-        gunlukDiv.appendChild(satir);
-      });
-    }
-
-    const cacheMetin = data.cache.toplam_kayit > 0
-      ? `${data.cache.toplam_kayit} özet cache'lenmiş (son: ${new Date(data.cache.en_yeni).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })})`
-      : "Henüz cache'lenmiş özet yok.";
-    document.getElementById("admin-cache-metin").textContent = cacheMetin;
-
-    document.getElementById("admin-istatistik-yukleniyor").style.display = "none";
-    document.getElementById("admin-istatistik-icerik").style.display = "block";
-  } catch (err) {
-    console.error("Admin istatistikleri yüklenemedi:", err);
-    document.getElementById("admin-istatistik-yukleniyor").textContent = "İstatistikler yüklenemedi.";
-  }
+  modalAc("admin-overlay");
 }
 
 function adminModalKapat() {
-  document.getElementById("admin-overlay").style.display = "none";
+  modalKapat("admin-overlay");
   document.getElementById("admin-hata").style.display = "none";
   document.getElementById("admin-sifre-input").value = "";
 }
@@ -1062,6 +1336,7 @@ async function konumTahminiAl() {
     return "Bilinmiyor";
   }
 }
+
 async function adminGirisYap() {
   const sifre = document.getElementById("admin-sifre-input").value;
   const cihaz = navigator.userAgent;
@@ -1086,6 +1361,7 @@ async function adminGirisYap() {
     console.error("Admin giriş hatası:", err);
   }
 }
+
 async function adminCikisYap() {
   try {
     await fetch(`${API_BASE}/admin/cikis`, {
@@ -1101,27 +1377,33 @@ async function adminCikisYap() {
   adminPaneliKapat();
   adminModalKapat();
 }
+
 // ---------- KULLANICI TALİMATI ----------
 
 let kullaniciTalimati = localStorage.getItem("kullaniciTalimati") || "";
 
 function talimatModalAc() {
   document.getElementById("talimat-input").value = kullaniciTalimati;
-  document.getElementById("talimat-overlay").style.display = "flex";
+  modalAc("talimat-overlay");
+}
+
+function talimatOverlayKapat() {
+  modalKapat("talimat-overlay");
 }
 
 function talimatKaydet() {
   kullaniciTalimati = document.getElementById("talimat-input").value.trim();
   localStorage.setItem("kullaniciTalimati", kullaniciTalimati);
-  document.getElementById("talimat-overlay").style.display = "none";
+  modalKapat("talimat-overlay");
 }
 
 function talimatTemizle() {
   kullaniciTalimati = "";
   localStorage.setItem("kullaniciTalimati", "");
   document.getElementById("talimat-input").value = "";
-  document.getElementById("talimat-overlay").style.display = "none";
+  modalKapat("talimat-overlay");
 }
+
 async function dogrulaTikla(btn) {
   btn.disabled = true;
   btn.textContent = "Doğrulanıyor...";
@@ -1136,6 +1418,7 @@ async function dogrulaTikla(btn) {
 
     const sonucDiv = document.createElement("div");
     sonucDiv.style.cssText = "margin-top:8px; padding:10px; background:#f7f7f8; border-radius:8px; font-size:12px; color:#444; white-space:pre-wrap;";
+    sonucDiv.setAttribute("role", "status");
     sonucDiv.textContent = data.cevap;
     btn.parentElement.appendChild(sonucDiv);
     btn.remove();
@@ -1147,16 +1430,23 @@ async function dogrulaTikla(btn) {
 
 // ---------- BAŞLANGIÇ ----------
 
+function sohbetListesiIskeletGoster() {
+  sohbetListesi.innerHTML = Array(4).fill('<div class="skeleton-item"></div>').join("");
+}
+
 async function sohbetleriDeneyerekYukle(deneme = 0) {
+  if (deneme === 0) sohbetListesiIskeletGoster();
   try {
     const response = await fetch(`${API_BASE}/sohbetler`);
     if (!response.ok) throw new Error("yanıt başarısız");
     const data = await response.json();
-    sohbetListesiniCiz(data.sohbetler);
+    tumSohbetler = data.sohbetler;
+    sohbetListesiniFiltreleVeCiz();
   } catch (err) {
     if (deneme < 5) {
       setTimeout(() => sohbetleriDeneyerekYukle(deneme + 1), 1000);
     } else {
+      sohbetListesi.innerHTML = '<div style="padding:12px; font-size:12px; color:#e07a6b; text-align:center;">Sohbetler yüklenemedi. Sayfayı yenile.</div>';
       console.error("Sohbetler birkaç denemeden sonra yüklenemedi:", err);
     }
   }
@@ -1176,6 +1466,7 @@ async function kotaDeneyerekYukle(deneme = 0) {
     }
   }
 }
+
 function temaUygula(tema) {
   const gercekTema = tema === "system"
     ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
@@ -1185,20 +1476,24 @@ function temaUygula(tema) {
 temaUygula(localStorage.getItem("tema") || "system");
 
 function adminPaneliAc() {
-  document.getElementById("admin-panel-buyuk-overlay").style.display = "flex";
+  modalAc("admin-panel-buyuk-overlay");
   adminSekmeAc("general");
   genelAyarlariYukle();
 }
 
 function adminPaneliKapat() {
-  document.getElementById("admin-panel-buyuk-overlay").style.display = "none";
+  modalKapat("admin-panel-buyuk-overlay");
 }
 
 function adminSekmeAc(sekme) {
   ["general", "account", "usage", "cache", "domains", "feedback"].forEach(s => {
     document.getElementById(`admin-sekme-${s}`).style.display = s === sekme ? "block" : "none";
   });
-  document.querySelectorAll(".admin-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.sekme === sekme));
+  document.querySelectorAll(".admin-nav-btn").forEach(b => {
+    const aktif = b.dataset.sekme === sekme;
+    b.classList.toggle("active", aktif);
+    b.setAttribute("aria-current", aktif ? "true" : "false");
+  });
   if (sekme === "account") hesapGirisleriniYukle();
   if (sekme === "usage") kullanimDetayiniYukle();
   if (sekme === "cache") cacheListesiniYukle();
@@ -1318,7 +1613,11 @@ async function genelAyarlariYukle() {
 let seciliTema = "system";
 function temaSec(tema, kaydetVeUygula = true) {
   seciliTema = tema;
-  document.querySelectorAll(".tema-btn").forEach(b => b.classList.toggle("active", b.dataset.tema === tema));
+  document.querySelectorAll(".tema-btn").forEach(b => {
+    const aktif = b.dataset.tema === tema;
+    b.classList.toggle("active", aktif);
+    b.setAttribute("aria-pressed", aktif ? "true" : "false");
+  });
   if (kaydetVeUygula) {
     localStorage.setItem("tema", tema);
     temaUygula(tema);
@@ -1353,16 +1652,17 @@ async function adminFetch(url, options = {}) {
     localStorage.removeItem("adminToken");
     document.getElementById("admin-panel-btn").style.display = "none";
     adminPaneliKapat();
-    document.getElementById("oturum-sona-erdi-overlay").style.display = "flex";
+    modalAc("oturum-sona-erdi-overlay");
     throw new Error("401 - oturum sona erdi");
   }
   return response;
 }
 
 function oturumSonaErdiKapat() {
-  document.getElementById("oturum-sona-erdi-overlay").style.display = "none";
+  modalKapat("oturum-sona-erdi-overlay");
   adminModalAc();
 }
+
 async function hesapGirisleriniYukle() {
   const div = document.getElementById("admin-giris-listesi");
   div.textContent = "Yükleniyor...";
@@ -1449,6 +1749,7 @@ async function cacheListesiniYukle() {
       solTaraf.innerHTML = `<div style="font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${c.anahtar}</div><div style="font-size:10.5px; color:#777;">${new Date(c.created_at).toLocaleString("tr-TR")}</div>`;
       const silBtn = document.createElement("button");
       silBtn.textContent = "Sil";
+      silBtn.setAttribute("aria-label", `${c.anahtar} cache kaydını sil`);
       silBtn.style.cssText = "padding:4px 10px; border-radius:6px; border:1px solid #444; background:transparent; color:#e07a6b; cursor:pointer; font-size:11px; flex-shrink:0;";
       silBtn.onclick = () => tekCacheSil(c.anahtar);
       satir.appendChild(solTaraf);
@@ -1464,11 +1765,11 @@ let silinecekCacheAnahtari = null;
 
 function tekCacheSil(anahtar) {
   silinecekCacheAnahtari = anahtar;
-  document.getElementById("cache-tek-sil-overlay").style.display = "flex";
+  modalAc("cache-tek-sil-overlay");
 }
 
 function cacheTekSilModaliKapat() {
-  document.getElementById("cache-tek-sil-overlay").style.display = "none";
+  modalKapat("cache-tek-sil-overlay");
   silinecekCacheAnahtari = null;
 }
 
@@ -1488,11 +1789,11 @@ async function cacheTekSilOnayla() {
 }
 
 function cacheTumunuSilOnayla() {
-  document.getElementById("cache-tumunu-sil-overlay").style.display = "flex";
+  modalAc("cache-tumunu-sil-overlay");
 }
 
 function cacheTumunuSilModaliKapat() {
-  document.getElementById("cache-tumunu-sil-overlay").style.display = "none";
+  modalKapat("cache-tumunu-sil-overlay");
 }
 
 async function cacheTumunuSilKesin() {
@@ -1508,10 +1809,94 @@ async function cacheTumunuSilKesin() {
   }
 }
 
-function baslangicVerileriniYukle() {
-  sohbetleriDeneyerekYukle();
-  kotaDeneyerekYukle();
+document.getElementById("sohbet-arama-input").addEventListener("input", () => {
+  sohbetListesiniFiltreleVeCiz();
+});
+
+function klavyeKisayollariAc() {
+  modalAc("klavye-kisayollari-overlay");
 }
+
+function klavyeKisayollariKapat() {
+  modalKapat("klavye-kisayollari-overlay");
+}
+
+// ---------- ESC ile kapatma + Tab odak tuzağı ----------
+
+const ESC_KAPATMA_SIRASI = [
+  { id: "oturum-sona-erdi-overlay", kapat: oturumSonaErdiKapat },
+  { id: "geri-bildirim-yorum-overlay", kapat: geriBildirimYorumIptal },
+  { id: "mesaj-duzenle-overlay", kapat: mesajDuzenleModaliKapat },
+  { id: "klavye-kisayollari-overlay", kapat: klavyeKisayollariKapat },
+  { id: "cache-tek-sil-overlay", kapat: cacheTekSilModaliKapat },
+  { id: "cache-tumunu-sil-overlay", kapat: cacheTumunuSilModaliKapat },
+  { id: "admin-panel-buyuk-overlay", kapat: adminPaneliKapat },
+  { id: "admin-overlay", kapat: adminModalKapat },
+  { id: "talimat-overlay", kapat: talimatOverlayKapat },
+  { id: "sohbet-adi-overlay", kapat: sohbetAdiModaliKapat },
+  { id: "sohbet-sil-overlay", kapat: sohbetSilModaliKapat },
+];
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    for (const { id, kapat } of ESC_KAPATMA_SIRASI) {
+      const el = document.getElementById(id);
+      if (el && el.style.display === "flex") {
+        kapat();
+        return;
+      }
+    }
+    return;
+  }
+
+  if (e.key === "Tab") {
+    const acikOverlay = [...document.querySelectorAll('[role="dialog"]')]
+      .find(el => el.style.display === "flex");
+    if (!acikOverlay) return;
+
+    const odaklanabilirler = [...acikOverlay.querySelectorAll(
+      'button, input, textarea, a[href], [tabindex]:not([tabindex="-1"])'
+    )].filter(el => !el.disabled && el.offsetParent !== null);
+    if (odaklanabilirler.length === 0) return;
+
+    const ilk = odaklanabilirler[0];
+    const son = odaklanabilirler[odaklanabilirler.length - 1];
+
+    if (e.shiftKey && document.activeElement === ilk) {
+      e.preventDefault();
+      son.focus();
+    } else if (!e.shiftKey && document.activeElement === son) {
+      e.preventDefault();
+      ilk.focus();
+    }
+    return;
+  }
+
+  if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    document.getElementById("sohbet-arama-input").focus();
+    return;
+  }
+
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "o") {
+    e.preventDefault();
+    yeniSohbetBaslat();
+    input.focus();
+    return;
+  }
+
+  const yaziYazmaAlaninda = document.activeElement && (
+    document.activeElement.tagName === "INPUT" ||
+    document.activeElement.tagName === "TEXTAREA"
+  );
+
+  if (e.key === "?" && !yaziYazmaAlaninda) {
+    e.preventDefault();
+    klavyeKisayollariAc();
+    return;
+  }
+});
+
 function baslangicVerileriniYukle() {
   sohbetleriDeneyerekYukle();
   kotaDeneyerekYukle();

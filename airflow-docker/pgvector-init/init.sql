@@ -1,9 +1,12 @@
+/* UUID üretimi için gerekli eklenti */
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 /*Soruların cache'i*/
 CREATE TABLE IF NOT EXISTS genel_cache (
     anahtar TEXT PRIMARY KEY,
     deger TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT NOW()
 );
+
 /*Sohbet geçmişi*/
 CREATE TABLE IF NOT EXISTS conversations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -46,6 +49,9 @@ CREATE TABLE IF NOT EXISTS sistem_ayarlari (
     anahtar TEXT PRIMARY KEY,
     deger TEXT
 );
+/* Admin giriş logları - cihaz ve konum bilgisi */
+ALTER TABLE admin_giris_loglari ADD COLUMN IF NOT EXISTS cihaz TEXT;
+ALTER TABLE admin_giris_loglari ADD COLUMN IF NOT EXISTS konum TEXT;
 /*geri bildirim mekanizması */
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS geri_bildirim TEXT;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS geri_bildirim_yorumu TEXT;
