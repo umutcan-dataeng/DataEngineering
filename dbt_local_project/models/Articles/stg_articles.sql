@@ -19,4 +19,4 @@ SELECT
     published_at,
     summary
 FROM ranked
-WHERE rn = 1
+WHERE rn = 1 
