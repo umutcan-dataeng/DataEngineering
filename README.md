@@ -1,39 +1,39 @@
 # ArticlesPipeline
 
-Makale toplama, dönüştürme, embedding ve RAG (soru-cevap) uçtan uca veri mühendisliği projesi.
+Makale toplama → dönüştürme → embedding → RAG (soru-cevap) uçtan uca veri mühendisliği projesi.
 
-Makaleler Databricks'te toplanır → dbt ile modellenir → Gemini embedding'leri `pgvector`'a yazılır → FastAPI + HTML tabanlı bir sohbet arayüzünden (RAG) sorgulanır. Airflow tüm akışı orkestre eder, haftalık özet e-postası gönderir ve Power BI panosu raporlar.
+Makaleler Databricks'te toplanır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı bir admin panelinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
 
 ---
 
 ## Mimari
 
 ```
-                          ┌──────────────────────────────────────────────┐
-                          │                  AIRFLOW                       │
-                          │  (docker-compose, CeleryExecutor)              │
-                          └──────────────────────────────────────────────┘
-                                            │ orkestrasyon
-        ┌───────────────────────────────────┼────────────────────────────────┐
-        ▼                                    ▼                                 ▼
-  fetch_articles_pipeline (@daily)   weekly_report_pipeline (@weekly)   diğer DAG'ler
-        │                                    │                          (kitap_scraper,
-        │ 1) Databricks job                  │  Databricks'ten haftalık    databricks_delivery)
-        │    (raw_articles doldur)           │  özet → Excel → Gmail
-        ▼                                    ▼
-  raw_articles (Databricks)          umutcanokumus23@gmail.com
-        │
-        │ 2) dbt run (stg_articles, daily_article_counts)
-        ▼
-  daily_article_counts ───────────────► Power BI (article_pipeline_dashboard.pbix)
-        │
-        │ 3) embed_ve_kaydet (LlamaIndex + Gemini embedding)
-        ▼
-  pgvector  (articles_vectordb / article_embeddings, embed_dim=3072)
-        │
-        │ RAG sorgusu
-        ▼
-  rag_webapp  (FastAPI /sor  +  frontend/index.html)  ◄── Gemini flash ile cevap üretimi
+Airflow (docker-compose, CeleryExecutor)
+│
+├─ fetch_articles_pipeline (@daily)
+│    1) fetch_articles       → Databricks job → workspace.default.raw_articles
+│    2) run_dbt_models       → stg_articles, daily_article_counts
+│    3) run_dbt_tests        → kalite kapısı (unique/not_null)
+│    4) embed_ve_kaydet      → LlamaIndex + Gemini → pgvector
+│    ↳ on_failure_callback: Gmail ile hata bildirimi
+│
+└─ weekly_report_pipeline (@weekly)
+     daily_article_counts → Excel → Gmail (haftalık + tüm zamanlar toplamı)
+
+Databricks Volume: /Volumes/workspace/default/config_domain/domains.yml
+   ▲ admin paneli "Domains" sekmesinden düzenlenir (Files API) ─── rag-backend
+
+daily_article_counts ──► Power BI (article_pipeline_dashboard.pbix)
+
+pgvector (articles_vectordb) ──► rag_webapp
+   ├─ data_article_embeddings   # chunk + vektör (LlamaIndex yönetir)
+   ├─ conversations / messages  # kalıcı sohbet geçmişi, kaynaklar, araçlar, geri bildirim
+   ├─ genel_cache               # özet cache'i
+   ├─ gunluk_kullanim           # günlük istek + token sayacı
+   ├─ istek_loglari             # anlık RPM hesabı
+   ├─ admin_giris_loglari       # admin giriş geçmişi (cihaz/konum)
+   └─ sistem_ayarlari           # isim, tema
 ```
 
 ---
@@ -42,123 +42,255 @@ Makaleler Databricks'te toplanır → dbt ile modellenir → Gemini embedding'le
 
 ```
 ArticlesPipeline/
-├── airflow-docker/                  # Airflow orkestrasyon katmanı
-│   ├── docker-compose.yaml          # Airflow (Celery+Redis+Postgres), pgvector, rag-backend servisleri
+├── airflow-docker/
+│   ├── docker-compose.yaml      # airflow + postgres + redis + pgvector + rag-backend
+│   ├── .env.example             # FERNET_KEY vb. için şablon
 │   ├── config/airflow.cfg
+│   ├── pgvector-init/init.sql   # ilk kurulum şeması (boş volume'de çalışır)
 │   └── dags/
-│       ├── fetch_articles_dagProject.py   # ANA PIPELINE: fetch → dbt → embed
-│       ├── weekly_report_dag.py           # Haftalık Excel raporu + Gmail
-│       ├── test_sorgu.py                  # RAG'i terminalden test eden script (DAG değil)
-│       ├── databricks_pipeline_dag.py     # Tekil Databricks delivery job tetikleyici
-│       ├── kitap_scraper_dag.py           # Deneme: books.toscrape.com scraper
-│       └── ilk_dag.py                     # İlk deneme DAG'i
+│       ├── fetch_articles_dagProject.py   # ANA PIPELINE
+│       └── weekly_report_dag.py           # Haftalık Excel raporu + Gmail
 │
-├── dbt_local_project/               # dbt dönüşüm katmanı (hedef: Databricks)
-│   ├── dbt_project.yml              # proje adı: olist_analytics
-│   ├── dbt_profile/profiles.yml     # Databricks bağlantısı (GITIGNORE'da)
-│   └── models/
-│       ├── Articles/               # ── AKTİF KULLANILAN MODELLER ──
-│       │   ├── stg_articles.sql            # raw_articles staging (view)
-│       │   ├── daily_article_counts.sql    # günlük domain/source bazında sayım (table)
-│       │   ├── _articles_sources.yml       # workspace.default.raw_articles kaynağı
-│       │   └── _articles_schema.yml        # unique/not_null testleri
-│       ├── staging/ & marts/       # Olist (e-ticaret) örnek modelleri — bu projeyle ilgisiz, eski
-│       └── example/
+├── dbt_local_project/           # dbt (hedef: Databricks)
+│   ├── dbt_project.yml
+│   ├── dbt_profile/profiles.yml # Databricks bağlantısı (gitignore)
+│   └── models/Articles/
+│       ├── stg_articles.sql             # raw_articles staging, link bazında dedup
+│       ├── daily_article_counts.sql     # domain/source/gün bazında sayım
+│       ├── _articles_sources.yml
+│       └── _articles_schema.yml         # unique / not_null testleri
 │
-├── rag_webapp/                      # RAG soru-cevap uygulaması
+├── rag_webapp/
 │   ├── backend/
-│   │   ├── main.py                 # FastAPI: POST /sor, GET /health
+│   │   ├── main.py           # FastAPI + agent + tüm endpoint'ler
+│   │   ├── tools.py          # agent tool'ları + veritabanı/şema katmanı
 │   │   ├── requirements.txt
-│   │   ├── Dockerfile              # uvicorn, port 8001
-│   │   └── .env                    # GEMINI_API_KEY (GITIGNORE'da)
-│   └── frontend/
-│       └── index.html             # "Makale Araştırma Asistanı" sohbet arayüzü
+│   │   ├── Dockerfile
+│   │   ├── pytest.ini
+│   │   ├── .env.example
+│   │   └── tests/            # pytest (47 test)
+│   └── frontend/index.html   # tek dosyalık sohbet arayüzü + admin paneli
 │
-├── article_pipeline_dashboard.pbix  # Power BI panosu
-└── .gitignore
+└── article_pipeline_dashboard.pbix
 ```
 
 ---
 
 ## Bileşenler
 
-### 1. Airflow — `airflow-docker/`
-
-`docker-compose.yaml` üç ana grup servisi ayağa kaldırır:
+### Airflow
 
 | Servis | Açıklama | Port |
 |---|---|---|
-| `airflow-*` | apiserver, scheduler, worker, triggerer, dag-processor (CeleryExecutor) | 8080 (UI) |
-| `postgres` / `redis` | Airflow metadata DB ve Celery broker | — |
-| `pgvector` | RAG için vektör veritabanı (`articles_vectordb`) | 5433→5432 |
+| `airflow-*` | apiserver, scheduler, worker, triggerer, dag-processor | 8080 |
+| `airflow-init` | ilk açılışta DB migrate + admin kullanıcı oluşturma | — |
+| `postgres` / `redis` | metadata DB + Celery broker | — |
+| `pgvector` | RAG vektör DB + sohbet geçmişi (`articles_vectordb`) | 5433→5432 |
 | `rag-backend` | FastAPI RAG servisi | 8001 |
+| `flower` | Celery izleme (`--profile flower` ile) | 5555 |
+| `airflow-cli` | tek seferlik CLI komutları (`--profile debug` ile) | — |
 
-> Ek Python bağımlılıkları `_PIP_ADDITIONAL_REQUIREMENTS` ile konteyner başlangıcında kuruluyor (dbt, databricks, llama-index, google-genai, psycopg2). dbt projesi `../dbt_local_project` olarak `/opt/airflow/dbt_project`'e mount edilir.
+Tüm ana servislerde `healthcheck` tanımlı: `pgvector` için `pg_isready`, `rag-backend` için `GET /health`, Airflow servisleri için `airflow jobs check` / apiserver health endpoint'i. `rag-backend`, `pgvector` sağlıklı olmadan başlamaz (`depends_on: condition: service_healthy`).
 
-**Ana pipeline — `fetch_articles_pipeline` (`fetch_articles_dagProject.py`, @daily):**
-1. `fetch_articles` — Databricks job'ını çalıştırır (job_id `998396375289778`), `raw_articles` tablosunu doldurur.
-2. `run_dbt_models` — `dbt run --select stg_articles daily_article_counts`.
-3. `embed_ve_kaydet` — Databricks'ten `full_text` dolu makaleleri çeker, pgvector'da **zaten işlenmiş linkleri atlar**, yeni makaleleri LlamaIndex + Gemini ile embed edip (`gemini-embedding-001`, 3072 boyut) `article_embeddings` tablosuna yazar.
+Ek bağımlılıklar `_PIP_ADDITIONAL_REQUIREMENTS` ile konteyner başlangıcında kurulur; dbt projesi `/opt/airflow/dbt_project`'e mount edilir.
 
-**Haftalık rapor — `weekly_report_pipeline` (@weekly):** `daily_article_counts`'tan son 7 günü çeker, Excel üretir, Gmail SMTP ile gönderir.
+**`embed_ve_kaydet`:** Databricks'ten `full_text` dolu makaleleri çeker, pgvector'da işlenmiş linkleri atlar (idempotent), kalanları `SentenceSplitter` (1024/200) ile chunk'layıp `gemini-embedding-001` (3072 boyut) ile embed eder. Her chunk'a `chunk_index` / `toplam_chunk` metadata'sı eklenir; kota için 5'erli gruplar halinde ve aralarda beklemeli işlenir.
 
-Airflow `Variable`'ları kullanılıyor: `gemini_api_key`, `databricks_token`, `gmail_app_password`. Ayrıca `databricks_default` connection'ı gerekli.
+Gerekli Airflow **Variable**'ları: `gemini_api_key`, `databricks_token`, `gmail_app_password`. Gerekli **connection**: `databricks_default`.
 
-### 2. dbt — `dbt_local_project/`
+### dbt
 
-Databricks (`workspace.default`) üzerinde çalışır. **Aktif modeller `models/Articles/` altında:**
-- `stg_articles` (view) — `raw_articles`'tan temizlenmiş alanlar.
-- `daily_article_counts` (table) — domain/source/gün bazında makale sayısı; Power BI ve haftalık rapor bunu kullanır.
+Databricks `workspace.default` üzerinde çalışır:
+- `stg_articles` — `raw_articles`'tan temizlenmiş, `link` bazında tekilleştirilmiş kayıtlar (`ROW_NUMBER` ile en güncel yayın zamanı seçilir).
+- `daily_article_counts` — domain/source/gün bazında sayım; Power BI ve haftalık rapor bunu kullanır.
 
-> `models/staging`, `models/marts`, `models/example` klasörleri eski **Olist** örneğinden kalmadır, bu pipeline ile ilgisi yoktur.
+Testler (`link` unique + not_null, `title` / `published_at` not_null) pipeline'da ayrı bir task olarak çalışır; başarısız olursa embedding adımı tetiklenmez.
 
-### 3. RAG Web Uygulaması — `rag_webapp/`
+### RAG Web Uygulaması
 
-- **Backend (`main.py`):** FastAPI. `POST /sor` → pgvector'dan `similarity_top_k=5` retrieval, benzerlik skoru `0.5` eşiğinin altındaysa "yeterli bilgi bulunamadı" döner; aksi halde Gemini flash ile **yalnızca bağlamdan** cevap üretir ve kaynak link/başlıklarını döndürür.
-- **Frontend (`index.html`):** Bağımsız, tek dosyalık sohbet arayüzü. `http://localhost:8001/sor`'a istek atar, cevabı markdown olarak render eder.
+**Backend (`main.py`)** — LlamaIndex `FunctionAgent` (`gemini-3.1-flash-lite`, `temperature=0`). Model seçimini agent yapar, `tools.py`'daki tool'lardan birini/birkaçını çağırır:
+
+| Tool | İş |
+|---|---|
+| `makale_ara` | Anlam bazlı arama (`similarity_top_k=8`, skor eşiği 0.5), domain/source filtresi |
+| `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri |
+| `makale_sayisi` | Kriterlere uyan makale sayısı (tarih, domain, source, konu) |
+| `makaleleri_ozetle` | Hiyerarşik özet (chunk → makale); ≤20 makalede tam güç, üstünde hafif mod; sonuçlar `genel_cache`'te saklanır |
+| `oncul_kaynagi_ozetle` | Sohbette **en son gösterilen** kaynak listesinden pozisyon numarasıyla özetleme ("ilkini özetle" → `konumlar=[1]`) |
+
+Cevapla birlikte hangi tool'ların çalıştığı da (`kullanilan_toollar`) döner ve arayüzde rozet olarak gösterilir; bu bilgi `messages.araclar` sütununda saklanır ve araç bazlı geri bildirim istatistiğini besler.
+
+**Endpoint'ler**
+
+*Sohbet ve soru-cevap*
+
+| Endpoint | İş |
+|---|---|
+| `POST /sor` | `{soru, gecmis, conversation_id?, kullanici_talimati?}` → `{cevap, kaynaklar, kullanilan_toollar}`. `doğrula` komutunu da bu endpoint karşılar |
+| `POST /sor-stream` | Aynı girdi, SSE ile stream: `user_mesaj_id` → `tool_start` / `tool_end` → `token` → `final` (cevap, kaynaklar, araçlar, token kullanımı, `mesaj_id`). Arayüzün normal akışta kullandığı endpoint budur |
+| `POST /sohbet` | Yeni sohbet açar, `conversation_id` döner |
+| `GET /sohbetler` | Sohbet listesi (başlık verilmemişse ilk kullanıcı mesajının ilk 50 karakteri) |
+| `GET /sohbet/{id}` | Bir sohbetin mesajları (kaynaklar, araçlar, geri bildirim dahil) |
+| `PUT /sohbet/{id}/baslik` | Sohbetin adını değiştirir (maks. 100 karakter) |
+| `DELETE /sohbet/{id}` | Sohbeti ve mesajlarını siler (`ON DELETE CASCADE`) |
+| `DELETE /sohbet/{id}/mesaj/{message_id}/sonrasi` | Verilen mesajı ve sonrasını siler — mesaj düzenleyip yeniden gönderme akışının temeli |
+| `PUT /mesaj/{message_id}/geri-bildirim` | `{tip: "begeni"\|"begenmeme", yorum?}` — geçersiz tipte 400 döner |
+| `GET /kullanim-limiti` | Günlük kota: `{kullanilan, limit, kalan, sifirlanma_zamani}` |
+| `GET /health` | Healthcheck (`{"status": "ok"}`) |
+
+*Admin (bearer token gerekir, `POST /admin/giris` hariç)*
+
+| Endpoint | İş |
+|---|---|
+| `POST /admin/giris` | `ADMIN_PASSWORD` ile token üretir (24 saat geçerli), girişi cihaz/konum ile loglar |
+| `POST /admin/cikis` | Token'ı geçersiz kılar |
+| `GET /admin/panel` | Token doğrulama probu |
+| `GET /admin/ayarlar` · `PUT /admin/ayarlar` | `isim` ve `tema` sistem ayarları |
+| `GET /admin/girisler` | Son 5 admin girişi (zaman, cihaz, konum) |
+| `GET /admin/kullanim-detay` | Kota + son 30 gün istek/token + anlık RPM (son 60 saniye) |
+| `GET /admin/istatistikler` | Kota + son 7 gün + cache özeti |
+| `GET /admin/cache-listesi` | Son 20 cache kaydı + cache istatistiği |
+| `POST /admin/cache/sil` | Tek bir cache anahtarını siler |
+| `POST /admin/cache/tumunu-sil` | `genel_cache` tablosunu boşaltır |
+| `GET /admin/domains-config` · `PUT /admin/domains-config` | Databricks Volume'deki `domains.yml`'i okur/yazar; yazmadan önce YAML doğrulanır (geçersizse 400, Databricks hatasında 502) |
+| `GET /admin/geri-bildirimler` | Son 50 geri bildirim + beğenmeme uyarısı + araç bazlı beğenmeme oranı |
+
+**Kalıcılık:** `conversation_id` verilirse her soru ve cevap (kaynaklar ve kullanılan araçlarla birlikte) `messages` tablosuna yazılır; sohbet yeniden açıldığında geçmiş, kaynak linkleri, araç rozetleri ve verilmiş geri bildirim geri yüklenir. Asistan cevabındaki kaynak listesi ayrıca `conversations.son_kaynaklar`'a yazılır — `oncul_kaynagi_ozetle` bunu kullanır.
+
+**Kullanım limiti:** Her stream isteği sonunda `TokenCountingHandler` ile LLM çağrı sayısı ve toplam token `gunluk_kullanim` tablosuna eklenir. Kota günü, Gemini RPD'si gibi Pasifik saatine göre hesaplanır (`GEMINI_GUNLUK_LIMIT = 500`); sol panelde kalan kota bir progress bar ile gösterilir.
+
+**Geri bildirim:** Her asistan cevabında 👍 / 👎 butonları vardır. 👎 seçilince isteğe bağlı bir yorum modalı açılır (atlanabilir). Admin panelinde son 24 saatteki beğenmeme sayısı eşiği (3) aşarsa uyarı çıkar; ayrıca hangi aracın hangi oranda beğenilmediği tablo halinde listelenir.
+
+**`doğrula`:** Soru olarak `doğrula` gönderilirse (arayüzde "✓ Doğrula" butonu) son cevabın kaynaklara sadakati LLM ile denetlenir.
+
+**`kullanici_talimati`:** Kullanıcının üslup/format tercihi (maks. 300 karakter) sistem prompt'una eklenir; çekirdek grounding kurallarını geçersiz kılamayacağı prompt'ta açıkça belirtilir.
+
+**Şema migrasyonu:** `tools.py` içindeki `SEMA_SQL` tüm tabloları ve sonradan eklenen sütunları `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` ile tanımlar. `migrasyonlari_calistir()` uygulama açılışında (`@app.on_event("startup")`) çalışır — yeni bir sütun/tablo için elle `psql` komutu çalıştırmaya gerek yoktur.
+
+**Testler:** `rag_webapp/backend/tests/` altında pytest ile 47 test — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları ve API endpoint'leri kapsanır.
+
+```bash
+cd rag_webapp/backend && pytest
+```
+
+#### Admin Paneli
+
+`⚙ Admin` ile şifre girildikten sonra `🛠 Admin Paneli` açılır. Sol menüde 6 sekme vardır:
+
+| Sekme | İçerik |
+|---|---|
+| **General** | İsim soyisim ve tema tercihi (Light / Dark / System); `sistem_ayarlari` tablosuna kaydedilir |
+| **Account** | Son 5 admin girişi — zaman, cihaz ve konum bilgisiyle |
+| **Usage** | Günlük kota durumu, son 30 günün istek/token grafiği, anlık RPM |
+| **Cache** | Cache özeti (toplam kayıt, en eski/en yeni), son kayıtların listesi, tek tek veya toplu silme (onay modallı) |
+| **Domains** | Databricks Volume'deki `domains.yml`'i doğrudan düzenleme; kaydetmeden önce YAML sözdizimi doğrulanır, hata mesajı panelde gösterilir |
+| **Feedback** | Son geri bildirimler (soru + cevap + yorum), beğenmeme eşiği uyarısı, araç bazlı beğenmeme oranı |
+
+Token 24 saat geçerlidir; süresi dolduğunda arayüz "oturum sona erdi" modalı gösterir.
+
+#### Klavye Kısayolları
+
+| İşlem | Kısayol |
+|---|---|
+| Mesaj gönder | `Enter` |
+| Yeni satır | `Shift + Enter` |
+| Geçmiş mesajlarda gez | `↑` / `↓` |
+| Sohbet ara | `Ctrl + K` |
+| Yeni sohbet | `Ctrl + Shift + O` |
+| Açık pencereyi kapat | `Esc` |
+| Kısayol listesini göster | `?` |
+
+**Frontend (`index.html`)** — bağımlılıksız, tek dosyalık arayüz:
+
+- **Sohbet yönetimi:** sol panelde sohbet listesi, "+ Yeni Sohbet", sohbet içinde arama (`Ctrl + K`), sohbet adını değiştirme ve silme (onay modallı).
+- **Mesajlaşma:** SSE ile token token akan cevaplar, çalışan araçların canlı rozeti, markdown render, kaynak linkleri, "✓ Doğrula" butonu, 👍/👎 geri bildirim.
+- **Mesaj düzenleme:** kullanıcı mesajındaki "✎ Düzenle" ile mesaj ve sonrası silinir, düzenlenen metin yeniden gönderilir.
+- **Erişilebilirlik:** `role` / `aria-label` / `aria-modal` işaretlemeleri, modallarda `Tab` ile odak hapsi, `Esc` ile öncelik sırasına göre kapatma, modal kapanınca odağın tetikleyen elemana dönmesi, `role="status"` canlı bölge ile ekran okuyucu duyuruları.
+- **Tema:** Light / Dark / System; `localStorage`'da tutulur ve admin ayarlarıyla senkronize edilir.
+- **Kota göstergesi:** sol panelde günlük kalan istek sayısı progress bar'ı.
+- Talimat metni ve tema gibi tercihler `localStorage`'da saklanır.
 
 ---
 
 ## Çalıştırma
 
+### 1) Repoyu klonla
+
 ```bash
-# 1. Airflow + pgvector + rag-backend'i ayağa kaldır
-cd airflow-docker
-docker compose up -d          # UI: http://localhost:8080 (airflow / airflow)
-
-# 2. Airflow'da Variable'ları ve databricks_default connection'ını tanımla
-#    Variables: gemini_api_key, databricks_token, gmail_app_password
-
-# 3. RAG arayüzünü aç
-#    rag_webapp/frontend/index.html'i tarayıcıda aç (backend zaten 8001'de)
+git clone <repo-url>
+cd ArticlesPipeline
 ```
 
-Gerekli ortam dosyaları (git'e girmez):
-- `airflow-docker/.env` — `FERNET_KEY` vb.
-- `rag_webapp/backend/.env` — `GEMINI_API_KEY`
-- `dbt_local_project/dbt_profile/profiles.yml` — Databricks host/token
+### 2) `.env` dosyalarını oluştur
+
+Şablonlar repoda mevcut; kopyalayıp doldur:
+
+```bash
+cp airflow-docker/.env.example airflow-docker/.env
+cp rag_webapp/backend/.env.example rag_webapp/backend/.env
+```
+
+`rag_webapp/backend/.env`:
+
+| Değişken | Açıklama |
+|---|---|
+| `GEMINI_API_KEY` | https://aistudio.google.com/apikey adresinden alınır |
+| `ADMIN_PASSWORD` | Admin paneli giriş şifresi |
+| `DATABRICKS_HOST` | Workspace host'u (Domains sekmesi için) |
+| `DATABRICKS_TOKEN` | Databricks personal access token (Domains sekmesi için) |
+
+`airflow-docker/.env`:
+
+| Değişken | Açıklama |
+|---|---|
+| `FERNET_KEY` | Airflow connection/variable şifreleme anahtarı (zorunlu) |
+| `AIRFLOW_UID` | Linux'ta dosya sahipliği için (`id -u`); Windows/macOS'ta gerekmez |
+| `AIRFLOW__API_AUTH__JWT_SECRET` | Belirtilmezse varsayılan kullanılır |
+| `_AIRFLOW_WWW_USER_USERNAME` / `_AIRFLOW_WWW_USER_PASSWORD` | Varsayılan: `airflow` / `airflow` |
+
+Ayrıca dbt için `dbt_local_project/dbt_profile/profiles.yml` dosyasını Databricks host/token bilgilerinle oluştur (bu dosya git'e girmez).
+
+### 3) Servisleri başlat
+
+```bash
+cd airflow-docker
+docker compose up -d
+```
+
+Tüm servisler healthcheck'lerle ayağa kalkar: `airflow-init` şemayı hazırlar ve admin kullanıcıyı oluşturur, diğer Airflow servisleri onun tamamlanmasını bekler; `rag-backend` ise `pgvector` sağlıklı olduktan sonra başlar ve açılışta **şema migrasyonlarını otomatik çalıştırır** — elle `psql` komutu gerekmez.
+
+Durumu izlemek için:
+
+```bash
+docker compose ps
+```
+
+### 4) Airflow'u yapılandır
+
+Airflow UI: http://localhost:8080 (varsayılan `airflow` / `airflow`)
+
+- **Variable'lar:** `gemini_api_key`, `databricks_token`, `gmail_app_password`
+- **Connection:** `databricks_default`
+- `fetch_articles_pipeline` ve `weekly_report_pipeline` DAG'ları varsayılan olarak duraklatılmış gelir; UI'dan aktifleştir.
+
+### 5) Arayüzü aç
+
+`rag_webapp/frontend/index.html` dosyasını tarayıcıda aç. Arayüz backend'e `http://localhost:8001` üzerinden bağlanır; backend'in sağlığını `curl http://localhost:8001/health` ile doğrulayabilirsin.
 
 ---
 
-## Nerede Kaldım? (durum notları)
+## Git'e girmeyen dosyalar
 
-**Çalışan / tamamlanan:**
-- ✅ Uçtan uca ana pipeline kurulu: Databricks → dbt → embedding → pgvector.
-- ✅ RAG backend + frontend çalışır durumda, kaynak gösterimi ve skor eşiği var.
-- ✅ Haftalık e-posta raporu DAG'i hazır.
-- ✅ Idempotent embedding (işlenmiş linkler atlanıyor).
-- ✅ Power BI panosu (`article_pipeline_dashboard.pbix`) mevcut.
+| Dosya | İçerik | Şablon |
+|---|---|---|
+| `airflow-docker/.env` | `FERNET_KEY` vb. | `airflow-docker/.env.example` |
+| `rag_webapp/backend/.env` | `GEMINI_API_KEY`, `ADMIN_PASSWORD`, `DATABRICKS_HOST`, `DATABRICKS_TOKEN` | `rag_webapp/backend/.env.example` |
+| `dbt_local_project/dbt_profile/` | Databricks host/token | — |
 
-**Açık uçlar / temizlik gerekenler:**
-- 🔻 **GÜVENLİK — acil:** `airflow-docker/dags/test_sorgu.py` ve `Yeni Text Document.txt` içinde **açık (hardcoded) Gemini API anahtarı ve Databricks token'ı** var. Bu iki dosya git'e eklenmemiş (untracked) ama commit edilmeden temizlenmeli; token/anahtarlar rotate edilmeli. `daily_article_counts.sql`/profiles.yml token'ı da öyle.
-- 🔻 `Yeni Text Document.txt` aslında eski bir embedding DAG'inin (`generate_embeddings_pipeline`, psycopg2 ile ham `article_embeddings`) yedeği — bu yaklaşım artık `fetch_articles_dagProject.py` içindeki LlamaIndex versiyonuyla değiştirilmiş. Silinebilir/arşivlenebilir.
-- 🔻 İki farklı `article_embeddings` şeması dolaşımda: eski DAG ham kolonlar (`article_link`, `chunk_text`, `embedding`) kullanıyor; yeni LlamaIndex akışı `data_article_embeddings` / `metadata_` yapısını kullanıyor. Tek şemada birleştirilmeli.
-- 🔻 dbt tarafındaki eski **Olist** modelleri (`staging`, `marts`, `example`) bu projeyle ilgisiz — kaldırılabilir.
-- 🔻 Deneme DAG'leri (`ilk_dag.py`, `kitap_scraper_dag.py`, `databricks_pipeline_dag.py`) prod akışının parçası değil.
-- 🔻 Frontend `API_URL` sabit `localhost:8001` — deploy'da parametrikleştirilmeli; `rag-backend` konteyneri `pgvector`'a bağlanıyor ama compose'da `depends_on` dışında ağ garantisi/health-check yok.
+Ayrıca `airflow-docker/logs/`, `dbt_local_project/target/`, `dbt_local_project/logs/`, `venv/`, `*.pyc`, `*.csv` ve `*.xlsx` dosyaları da git'e girmez.
 
 ---
 
 ## Teknoloji Yığını
 
-Apache Airflow 3.3 · Databricks (SQL Warehouse) · dbt (dbt-databricks) · PostgreSQL + pgvector · LlamaIndex · Google Gemini (`gemini-embedding-001`, `gemini-flash-latest`) · FastAPI · Docker Compose · Power BI
+Apache Airflow 3.3 · Databricks (SQL Warehouse + Volumes/Files API) · dbt-databricks · PostgreSQL + pgvector · LlamaIndex · Google Gemini · FastAPI (SSE streaming) · pytest · Docker Compose · Power BI
