@@ -1,5 +1,4 @@
 FROM python:3.11-slim
-
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 
@@ -8,8 +7,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
 COPY tools.py .
-
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]
-
+COPY config.py .
 COPY pytest.ini .
 COPY tests/ tests/
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]

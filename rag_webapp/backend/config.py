@@ -1,0 +1,52 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# ---- Veritabanı ----
+PG_HOST = os.getenv("PG_HOST", "pgvector")
+PG_PORT = int(os.getenv("PG_PORT", "5432"))
+PG_DB = os.getenv("PG_DB", "articles_vectordb")
+PG_USER = os.getenv("PG_USER", "rag_user")
+PG_PASSWORD = os.getenv("PG_PASSWORD", "rag_password")
+
+PG_BAGLANTI = dict(
+    host=PG_HOST,
+    port=PG_PORT,
+    dbname=PG_DB,
+    user=PG_USER,
+    password=PG_PASSWORD,
+)
+
+# ---- Gemini ----
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+GEMINI_EMBED_MODEL = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001")
+GEMINI_EMBED_DIM = int(os.getenv("GEMINI_EMBED_DIM", "3072"))
+GEMINI_GUNLUK_LIMIT = int(os.getenv("GEMINI_GUNLUK_LIMIT", "500"))
+
+# ---- Admin ----
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
+ADMIN_TOKEN_SURESI = int(os.getenv("ADMIN_TOKEN_SURESI_SANIYE", str(24 * 60 * 60)))
+
+# ---- Databricks ----
+DATABRICKS_HOST = os.getenv("DATABRICKS_HOST")
+DATABRICKS_TOKEN = os.getenv("DATABRICKS_TOKEN")
+DOMAINS_YML_YOLU = os.getenv(
+    "DOMAINS_YML_YOLU",
+    "/Volumes/workspace/default/config_domain/domains.yml",
+)
+
+# ---- CORS ----
+# .env'de virgülle ayrılmış liste verilebilir, örn:
+# ALLOWED_ORIGINS=http://localhost:5500,https://articlespipeline.com
+# 'file://null' anahtar kelimesi, tarayıcıda doğrudan dosya açılan (file://) durumunu temsil eder.
+_ALLOWED_ORIGINS_RAW = os.getenv("ALLOWED_ORIGINS", "file://null")
+ALLOWED_ORIGINS = [o.strip() for o in _ALLOWED_ORIGINS_RAW.split(",") if o.strip()]
+# file:// için tarayıcı Origin header'ında "null" gönderir
+if "file://null" in ALLOWED_ORIGINS:
+    ALLOWED_ORIGINS.remove("file://null")
+    ALLOWED_ORIGINS.append("null")
+
+# ---- Vector store ----
+VECTOR_TABLE_NAME = os.getenv("VECTOR_TABLE_NAME", "article_embeddings")

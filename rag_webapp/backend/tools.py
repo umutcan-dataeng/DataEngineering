@@ -5,22 +5,23 @@ import datetime
 from zoneinfo import ZoneInfo
 import requests
 import yaml
+import config
+
+import contextvars
+
+_aktif_conversation_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "aktif_conversation_id", default=None
+)
 
 GEMINI_ESZAMANLI_LIMIT = asyncio.Semaphore(4)
 
-GEMINI_GUNLUK_LIMIT = 500  # gemini-3.1-flash-lite RPD
+GEMINI_GUNLUK_LIMIT = config.GEMINI_GUNLUK_LIMIT  # gemini-3.1-flash-lite RPD
 
 def _gemini_kota_tarihi() -> datetime.date:
     """Gemini RPD kotası Pasifik saatine göre gece yarısı sıfırlanır."""
     return datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date()
 
-PG_BAGLANTI = dict(
-    host="pgvector",
-    port=5432,
-    dbname="articles_vectordb",
-    user="rag_user",
-    password="rag_password",
-)
+PG_BAGLANTI = config.PG_BAGLANTI
 
 SEMA_SQL = """
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -91,9 +92,9 @@ def migrasyonlari_calistir():
     conn.close()
     print("[MIGRATION] Şema kontrol edildi, güncel.")
 
-DATABRICKS_HOST = os.getenv("DATABRICKS_HOST")
-DATABRICKS_TOKEN_DOSYA = os.getenv("DATABRICKS_TOKEN")
-DOMAINS_YML_YOLU = "/Volumes/workspace/default/config_domain/domains.yml"
+DATABRICKS_HOST = config.DATABRICKS_HOST
+DATABRICKS_TOKEN_DOSYA = config.DATABRICKS_TOKEN
+DOMAINS_YML_YOLU = config.DOMAINS_YML_YOLU
 
 
 def databricks_dosya_oku(yol: str) -> str:
@@ -126,7 +127,7 @@ def domains_yaml_kaydet(icerik: str):
     databricks_dosya_yaz(DOMAINS_YML_YOLU, icerik)
 
 
-GEMINI_GUNLUK_LIMIT = 500  # gemini-3.1-flash-lite RPD
+
 
 def gunluk_kullanim_arttir(cagri_sayisi: int, token_sayisi: int = 0):
     tarih = _gemini_kota_tarihi()
@@ -335,13 +336,8 @@ def mesaj_kaydet(conversation_id: str, rol: str, icerik: str, kaynaklar: list = 
     conn.close()
     return str(yeni_id)
 
-AKTIF_CONVERSATION_ID = None
-
-
 def aktif_sohbeti_ayarla(conversation_id: str):
-    global AKTIF_CONVERSATION_ID
-    AKTIF_CONVERSATION_ID = conversation_id
-
+    _aktif_conversation_id.set(conversation_id)
 
 def son_kaynaklari_getir(conversation_id: str) -> list[dict]:
     satirlar = pgvector_sorgula(
@@ -364,10 +360,11 @@ async def oncul_kaynagi_ozetle_async(konumlar: list[int]) -> dict:
     """
     from main import Settings
 
-    if not AKTIF_CONVERSATION_ID:
+    conversation_id = _aktif_conversation_id.get()
+    if not conversation_id:
         return {"ozet": "Aktif sohbet bulunamadı.", "kaynaklar": []}
 
-    kaynaklar = son_kaynaklari_getir(AKTIF_CONVERSATION_ID)
+    kaynaklar = son_kaynaklari_getir(conversation_id)
     if not kaynaklar:
         return {"ozet": "Önceki bir kaynak listesi bulunamadı.", "kaynaklar": []}
 
@@ -565,12 +562,38 @@ def pgvector_sorgula(sql: str, params: tuple) -> list:
 
 
 def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]:
-    from main import index, EŞİK_DEĞERİ
+    """
+    Kullanıcı bir KONU sorduğunda kullanılır ("X hakkında ne var", "Y ile ilgili haber var mı").
+    Tarih veya sayı bazlı listeleme için DEĞİL, konu bazlı arama için kullanılır.
 
-    retriever = index.as_retriever(similarity_top_k=8)
+    sorgu: aranacak konu/soru (Türkçe veya İngilizce olabilir)
+    domain: opsiyonel, belirli bir alana filtrelemek için (örn. "ai_tech")
+    source: opsiyonel, belirli bir kaynağa filtrelemek için (örn. "techcrunch", "arstechnica")
+    """
+    from main import index, EŞİK_DEĞERİ
+    from llama_index.core.vector_stores.types import (
+        MetadataFilters, MetadataFilter, FilterOperator, FilterCondition,
+    )
+
+    filtreler = []
+    if domain:
+        filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.CONTAINS))
+    if source:
+        filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
+
+    metadata_filters = (
+        MetadataFilters(filters=filtreler, condition=FilterCondition.AND)
+        if filtreler else None
+    )
+
+    retriever = index.as_retriever(similarity_top_k=8, filters=metadata_filters)
     nodes = retriever.retrieve(sorgu)
 
     if not nodes:
+        return []
+
+    en_iyi_skor = max(node.score for node in nodes)
+    if en_iyi_skor < EŞİK_DEĞERİ:
         return []
 
     sonuclar = []
@@ -578,17 +601,13 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         if node.score < EŞİK_DEĞERİ:
             continue
         meta = node.metadata
-        if domain and (meta.get("domain") or "").lower() != domain.lower():
-            continue
-        if source and source.lower() not in (meta.get("source") or "").lower():
-            continue
         sonuclar.append({
             "title": meta.get("title"),
             "link": meta.get("link"),
             "published_at": meta.get("published_at"),
             "domain": meta.get("domain"),
             "source": meta.get("source"),
-            "icerik": node.text,
+            "icerik_ozeti": node.text[:1500],
         })
     return sonuclar
 

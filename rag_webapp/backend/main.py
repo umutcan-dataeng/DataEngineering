@@ -19,6 +19,7 @@ from llama_index.core import Settings
 import secrets
 import time
 import json
+import config
 
 
 
@@ -65,10 +66,10 @@ DOGRULA_KOMUTU = "doğrula"
 
 load_dotenv()
 
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
-ADMIN_TOKEN_SURESI = 24 * 60 * 60  # 24 saat (saniye cinsinden)
+ADMIN_PASSWORD = config.ADMIN_PASSWORD
+ADMIN_TOKEN_SURESI = config.ADMIN_TOKEN_SURESI
 gecerli_admin_tokenlari = {}  # artık set değil, dict: {token: olusturulma_zamani}
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_API_KEY = config.GEMINI_API_KEY
 
 TOOL_ETIKETLERI = {
     "makale_ara": "🔎 Konu bazlı arama yapıldı",
@@ -78,23 +79,23 @@ TOOL_ETIKETLERI = {
 }
 
 Settings.embed_model = GoogleGenAIEmbedding(
-    model_name="gemini-embedding-001",
+    model_name=config.GEMINI_EMBED_MODEL,
     api_key=GEMINI_API_KEY,
 )
 Settings.llm = GoogleGenAI(
-    model="gemini-3.1-flash-lite",
+    model=config.GEMINI_MODEL,
     api_key=GEMINI_API_KEY,
     temperature=0,
 )
 
 vector_store = PGVectorStore.from_params(
-    host="pgvector",
-    port=5432,
-    database="articles_vectordb",
-    user="rag_user",
-    password="rag_password",
-    table_name="article_embeddings",
-    embed_dim=3072,
+    host=config.PG_HOST,
+    port=config.PG_PORT,
+    database=config.PG_DB,
+    user=config.PG_USER,
+    password=config.PG_PASSWORD,
+    table_name=config.VECTOR_TABLE_NAME,
+    embed_dim=config.GEMINI_EMBED_DIM,
 )
 index = VectorStoreIndex.from_vector_store(vector_store)
 
@@ -202,7 +203,7 @@ def uygulama_baslarken():
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=config.ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -219,8 +220,8 @@ class SoruIstegi(BaseModel):
     conversation_id: str | None = None
     kullanici_talimati: str | None = None
 
-son_baglam_parcalari: List[str] = []
-son_cevap: str = ""
+sohbet_baglam_deposu: dict[str, List[str]] = {}
+sohbet_cevap_deposu: dict[str, str] = {}
 
 class AdminGirisIstegi(BaseModel):
     sifre: str
@@ -385,16 +386,15 @@ def sohbet_sil_endpoint(conversation_id: str):
 
 @app.post("/sor")
 async def soru_sor(istek: SoruIstegi):
-    global son_baglam_parcalari, son_cevap
-
     soru = istek.soru.strip()
     conversation_id = istek.conversation_id
 
     if soru.lower() == DOGRULA_KOMUTU:
-        if not son_cevap:
+        onceki_cevap = sohbet_cevap_deposu.get(conversation_id, "")
+        if not onceki_cevap:
             return {"cevap": "Doğrulanacak önceki bir cevap bulunamadı.", "kaynaklar": []}
-        baglam = "\n\n".join(son_baglam_parcalari)
-        sonuc = await sadakat_kontrolu(son_cevap, baglam, Settings.llm)
+        baglam = "\n\n".join(sohbet_baglam_deposu.get(conversation_id, []))
+        sonuc = await sadakat_kontrolu(onceki_cevap, baglam, Settings.llm)
         gunluk_kullanim_arttir(1)
         return {"cevap": f"🔍 Doğrulama sonucu:\n\n{sonuc}", "kaynaklar": []}
 
@@ -503,7 +503,6 @@ async def soru_sor_stream(istek: SoruIstegi):
     ]
 
     async def olay_uretici():
-        global son_baglam_parcalari, son_cevap
 
         if conversation_id:
             aktif_sohbeti_ayarla(conversation_id)
@@ -548,8 +547,9 @@ async def soru_sor_stream(istek: SoruIstegi):
 
         sonuc = await handler
 
-        son_baglam_parcalari = baglam_parcalari
-        son_cevap = str(sonuc)
+        if conversation_id:
+            sohbet_baglam_deposu[conversation_id] = baglam_parcalari
+            sohbet_cevap_deposu[conversation_id] = str(sonuc)
 
         kaynaklar_listesi = [{"title": t, "link": l} for l, t in kaynaklar.items()]
         etiketli_toollar = [TOOL_ETIKETLERI.get(t, t) for t in set(kullanilan_toollar)]

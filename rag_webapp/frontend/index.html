@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="tr">
-<head>  
+<head>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>  
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Makale Araştırma Asistanı</title>
@@ -821,7 +823,7 @@ function mesajEkle(rol, icerik, kaynaklar, kullanilanToollar, mesajId, mevcutGer
   }
 
   if (rol === "assistant") {
-    bubble.innerHTML = marked.parse(icerik);
+    bubble.innerHTML = DOMPurify.sanitize(marked.parse(icerik));
   } else {
     bubble.textContent = icerik;
   }
@@ -1150,7 +1152,7 @@ function aracRozetiGuncelle(bubble, metin) {
 function balonuTamamla(bubble, olay) {
   const rozet = bubble.querySelector(".arac-rozeti");
   if (rozet) rozet.remove();
-  bubble.querySelector(".canli-metin").innerHTML = marked.parse(olay.cevap);
+  bubble.querySelector(".canli-metin").innerHTML = DOMPurify.sanitize(marked.parse(olay.cevap));
 
   if (olay.kaynaklar && olay.kaynaklar.length > 0) {
     const srcDiv = document.createElement("div");
@@ -1278,7 +1280,7 @@ async function soruGonder() {
           aracRozetiGuncelle(bubble, `🔎 ${olay.tool} çalışıyor...`);
         } else if (olay.tip === "token") {
           biriktirilenMetin += olay.metin;
-          bubble.querySelector(".canli-metin").innerHTML = marked.parse(biriktirilenMetin);
+          bubble.querySelector(".canli-metin").innerHTML = DOMPurify.sanitize(marked.parse(biriktirilenMetin));
           chatArea.scrollTop = chatArea.scrollHeight;
         } else if (olay.tip === "final") {
           balonuTamamla(bubble, olay);
