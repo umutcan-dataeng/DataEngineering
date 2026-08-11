@@ -13,3 +13,16 @@ models:
       - name: published_at
         tests:
           - not_null
+      - name: source_type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['rss_scrape', 'arxiv_api', 'pubmed_api']
+      - name: doc_type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['news', 'abstract_only', 'full_paper']
+      - name: content_hash
+        tests:
+          - not_null
