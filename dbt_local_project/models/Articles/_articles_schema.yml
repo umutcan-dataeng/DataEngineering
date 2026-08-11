@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: stg_articles
+    columns:
+      - name: link
+        tests:
+          - unique
+          - not_null
+      - name: title
+        tests:
+          - not_null
+      - name: published_at
+        tests:
+          - not_null
+      - name: source_type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['rss_scrape', 'arxiv_api', 'pubmed_api']
+      - name: doc_type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['news', 'abstract_only', 'full_paper']
+      - name: content_hash
+        tests:
+          - not_null

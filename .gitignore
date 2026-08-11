@@ -1,76 +1,21 @@
-# Prerequisites
-*.d
+ # Airflow
+airflow-docker/.env
+airflow-docker/logs/
+airflow-docker/dags/__pycache__/
+*.pyc
 
-# Compiled Object files
-*.slo
-*.lo
-*.o
-*.obj
+# Veri dosyaları
+*.csv
+*.xlsx
 
-# Precompiled Headers
-*.gch
-*.pch
+# dbt hassas/kişisel dosyalar
+dbt_local_project/dbt_profile/
+dbt_local_project/target/
+dbt_local_project/logs/
 
-# Linker files
-*.ilk
+# Python
+venv/
 
-# Debugger Files
-*.pdb
-
-# Compiled Dynamic libraries
-*.so
-*.dylib
-*.dll
-*.so.*
-
-
-# Fortran module files
-*.mod
-*.smod
-
-# Compiled Static libraries
-*.lai
-*.la
-*.a
-*.lib
-
-# Executables
-*.exe
-*.out
-*.app
-
-# Build directories
-build/
-Build/
-build-*/
-
-# CMake generated files
-CMakeFiles/
-CMakeCache.txt
-cmake_install.cmake
-Makefile
-install_manifest.txt
-compile_commands.json
-
-# Temporary files
-*.tmp
-*.log
-*.bak
-*.swp
-
-# vcpkg
-vcpkg_installed/
-
-# debug information files
-*.dwo
-
-# test output & cache
-Testing/
-.cache/
-
-# Default .gitignore content added by dbt Cloud# you shouldn't commit these into source control
-# these are the default directory names, adjust/add to fit your needs
-target/
-dbt_packages/
-logs/
-# end dbt Cloud content
+rag_webapp/backend/.env
+Yeni Text Document.txt
+airflow-docker/dags/test_sorgu.py

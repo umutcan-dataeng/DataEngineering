@@ -1,0 +1,861 @@
+import asyncio
+import os
+import psycopg2
+import datetime
+from zoneinfo import ZoneInfo
+import requests
+import yaml
+import config
+
+import contextvars
+
+_aktif_conversation_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "aktif_conversation_id", default=None
+)
+
+GEMINI_ESZAMANLI_LIMIT = asyncio.Semaphore(4)
+
+GEMINI_GUNLUK_LIMIT = config.GEMINI_GUNLUK_LIMIT  # gemini-3.1-flash-lite RPD
+
+def _gemini_kota_tarihi() -> datetime.date:
+    """Gemini RPD kotası Pasifik saatine göre gece yarısı sıfırlanır."""
+    return datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date()
+
+PG_BAGLANTI = config.PG_BAGLANTI
+
+SEMA_SQL = """
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS genel_cache (
+    anahtar TEXT PRIMARY KEY,
+    deger TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    baslik TEXT,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS son_kaynaklar JSONB;
+
+CREATE TABLE IF NOT EXISTS messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    rol TEXT NOT NULL,
+    icerik TEXT NOT NULL,
+    kaynaklar JSONB,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS araclar JSONB;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS geri_bildirim TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS geri_bildirim_yorumu TEXT;
+
+CREATE TABLE IF NOT EXISTS gunluk_kullanim (
+    tarih DATE PRIMARY KEY,
+    istek_sayisi INT NOT NULL DEFAULT 0
+);
+ALTER TABLE gunluk_kullanim ADD COLUMN IF NOT EXISTS token_toplam BIGINT NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS istek_loglari (
+    id SERIAL PRIMARY KEY,
+    zaman TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS admin_giris_loglari (
+    id SERIAL PRIMARY KEY,
+    zaman TIMESTAMP DEFAULT NOW()
+);
+ALTER TABLE admin_giris_loglari ADD COLUMN IF NOT EXISTS cihaz TEXT;
+ALTER TABLE admin_giris_loglari ADD COLUMN IF NOT EXISTS konum TEXT;
+
+CREATE TABLE IF NOT EXISTS sistem_ayarlari (
+    anahtar TEXT PRIMARY KEY,
+    deger TEXT
+);
+"""
+
+
+def migrasyonlari_calistir():
+    """
+    Uygulama her başladığında çalışır. Tüm tabloları/sütunları idempotent
+    şekilde (varsa dokunmadan, yoksa oluşturarak) günceller. Yeni bir sütun/tablo
+    eklemek için sadece yukarıdaki SEMA_SQL'i güncelle - manuel psql komutuna
+    gerek kalmaz.
+    """
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(SEMA_SQL)
+    conn.commit()
+    cur.close()
+    conn.close()
+    print("[MIGRATION] Şema kontrol edildi, güncel.")
+
+DATABRICKS_HOST = config.DATABRICKS_HOST
+DATABRICKS_TOKEN_DOSYA = config.DATABRICKS_TOKEN
+DOMAINS_YML_YOLU = config.DOMAINS_YML_YOLU
+
+
+def databricks_dosya_oku(yol: str) -> str:
+    url = f"https://{DATABRICKS_HOST}/api/2.0/fs/files{yol}"
+    headers = {"Authorization": f"Bearer {DATABRICKS_TOKEN_DOSYA}"}
+    response = requests.get(url, headers=headers, timeout=15)
+    response.raise_for_status()
+    return response.content.decode("utf-8")
+
+
+def databricks_dosya_yaz(yol: str, icerik: str):
+    url = f"https://{DATABRICKS_HOST}/api/2.0/fs/files{yol}?overwrite=true"
+    headers = {
+        "Authorization": f"Bearer {DATABRICKS_TOKEN_DOSYA}",
+        "Content-Type": "application/octet-stream",
+    }
+    response = requests.put(url, headers=headers, data=icerik.encode("utf-8"), timeout=15)
+    response.raise_for_status()
+
+
+def domains_yaml_getir() -> str:
+    return databricks_dosya_oku(DOMAINS_YML_YOLU)
+
+
+def domains_yaml_kaydet(icerik: str):
+    try:
+        veri = yaml.safe_load(icerik)
+    except yaml.YAMLError as e:
+        raise ValueError(f"Geçersiz YAML: {e}")
+
+    if not isinstance(veri, dict):
+        raise ValueError("domains.yml bir sözlük (dict) olmalı, kök seviyede liste veya düz metin olamaz.")
+
+    # A2: sadece sözdizimi değil, ŞEMA da doğrulanıyor - yanlış type değeri,
+    # eksik zorunlu alan veya bilinmeyen enum artık sessizce kaydedilmiyor.
+    from domain_schema import domains_yaml_dogrula
+    domains_yaml_dogrula(veri)
+
+    databricks_dosya_yaz(DOMAINS_YML_YOLU, icerik)
+
+
+
+
+def gunluk_kullanim_arttir(cagri_sayisi: int, token_sayisi: int = 0):
+    tarih = _gemini_kota_tarihi()
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO gunluk_kullanim (tarih, istek_sayisi, token_toplam)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (tarih) DO UPDATE SET
+            istek_sayisi = gunluk_kullanim.istek_sayisi + %s,
+            token_toplam = gunluk_kullanim.token_toplam + %s
+        """,
+        (tarih, cagri_sayisi, token_sayisi, cagri_sayisi, token_sayisi),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+    istek_logla()
+
+
+def istek_logla():
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("INSERT INTO istek_loglari DEFAULT VALUES")
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def anlik_rpm() -> int:
+    satirlar = pgvector_sorgula(
+        "SELECT COUNT(*) FROM istek_loglari WHERE zaman >= NOW() - INTERVAL '60 seconds'", ()
+    )
+    return satirlar[0][0] if satirlar else 0
+
+
+def gunluk_kullanim_son_30_gun() -> list[dict]:
+    satirlar = pgvector_sorgula(
+        "SELECT tarih, istek_sayisi, token_toplam FROM gunluk_kullanim ORDER BY tarih DESC LIMIT 30", ()
+    )
+    return [{"tarih": str(t), "istek_sayisi": i, "token_toplam": tok} for t, i, tok in satirlar]
+
+
+def admin_giris_logla(cihaz: str = None, konum: str = None):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO admin_giris_loglari (cihaz, konum) VALUES (%s, %s)",
+        (cihaz, konum),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def admin_giris_loglarini_getir(n: int = 5) -> list[dict]:
+    satirlar = pgvector_sorgula(
+        "SELECT zaman, cihaz, konum FROM admin_giris_loglari ORDER BY zaman DESC LIMIT %s", (n,)
+    )
+    return [{"zaman": str(z), "cihaz": c, "konum": k} for z, c, k in satirlar]
+
+
+def sistem_ayari_getir(anahtar: str, varsayilan: str = None) -> str:
+    satirlar = pgvector_sorgula("SELECT deger FROM sistem_ayarlari WHERE anahtar = %s", (anahtar,))
+    return satirlar[0][0] if satirlar else varsayilan
+
+
+def sistem_ayari_kaydet(anahtar: str, deger: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO sistem_ayarlari (anahtar, deger) VALUES (%s, %s) "
+        "ON CONFLICT (anahtar) DO UPDATE SET deger = %s",
+        (anahtar, deger, deger),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def cache_listesi(n: int = 20) -> list[dict]:
+    satirlar = pgvector_sorgula(
+        "SELECT anahtar, created_at FROM genel_cache ORDER BY created_at DESC LIMIT %s", (n,)
+    )
+    return [{"anahtar": a, "created_at": str(c)} for a, c in satirlar]
+
+
+def cache_sil(anahtar: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM genel_cache WHERE anahtar = %s", (anahtar,))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def cache_tumunu_sil():
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM genel_cache")
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def gunluk_kullanim_getir() -> dict:
+    tarih = _gemini_kota_tarihi()
+    satirlar = pgvector_sorgula(
+        "SELECT istek_sayisi FROM gunluk_kullanim WHERE tarih = %s", (tarih,)
+    )
+    kullanilan = satirlar[0][0] if satirlar else 0
+
+    yarin_pt = datetime.datetime.combine(
+        tarih + datetime.timedelta(days=1),
+        datetime.time(0, 0, 0),
+        tzinfo=ZoneInfo("America/Los_Angeles"),
+    )
+
+    return {
+        "kullanilan": kullanilan,
+        "limit": GEMINI_GUNLUK_LIMIT,
+        "kalan": max(GEMINI_GUNLUK_LIMIT - kullanilan, 0),
+        "sifirlanma_zamani": yarin_pt.isoformat(),
+    }
+
+OZET_VERSIYON = "v1"
+
+#boş bir conversations satırı açar, id'sini döner. baslik şimdilik NULL.
+def yeni_sohbet_olustur() -> str:
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("INSERT INTO conversations (baslik) VALUES (NULL) RETURNING id")
+    yeni_id = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return str(yeni_id)
+
+#her sohbetin ilk kullanıcı mesajını alt sorgu ile çekiyor, 
+# baslik boşsa onu kısaltıp ([:50]) başlık olarak kullanıyor — 
+# böylece sen elle başlık girmesen bile sol panelde anlamlı bir şey görünür.
+
+def sohbetleri_listele() -> list[dict]:
+    satirlar = pgvector_sorgula(
+        """
+        SELECT c.id, c.baslik, c.updated_at,
+               (SELECT icerik FROM messages WHERE conversation_id = c.id AND rol = 'user' ORDER BY created_at ASC LIMIT 1)
+        FROM conversations c
+        ORDER BY c.updated_at DESC
+        """,
+        (),
+    )
+    return [
+        {
+            "id": str(id_),
+            "baslik": baslik or (ilk_mesaj[:50] if ilk_mesaj else "Yeni sohbet"),
+            "updated_at": str(updated_at),
+        }
+        for id_, baslik, updated_at, ilk_mesaj in satirlar
+    ]
+
+
+def sohbet_mesajlarini_getir(conversation_id: str) -> list[dict]:
+    satirlar = pgvector_sorgula(
+        """
+        SELECT id, rol, icerik, kaynaklar, araclar, geri_bildirim, created_at
+        FROM messages
+        WHERE conversation_id = %s
+        ORDER BY created_at ASC
+        """,
+        (conversation_id,),
+    )
+    return [
+        {
+            "id": str(id_), "rol": rol, "icerik": icerik,
+            "kaynaklar": kaynaklar or [], "araclar": araclar or [],
+            "geri_bildirim": geri_bildirim,
+        }
+        for id_, rol, icerik, kaynaklar, araclar, geri_bildirim, _ in satirlar
+    ]
+
+#her çağrıldığında hem yeni mesajı ekliyor hem de
+def mesaj_kaydet(conversation_id: str, rol: str, icerik: str, kaynaklar: list = None, araclar: list = None) -> str:
+    import json as json_lib
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO messages (conversation_id, rol, icerik, kaynaklar, araclar) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+        (conversation_id, rol, icerik, json_lib.dumps(kaynaklar or []), json_lib.dumps(araclar or [])),
+    )
+    yeni_id = cur.fetchone()[0]
+
+    if rol == "assistant" and kaynaklar:
+        cur.execute(
+            "UPDATE conversations SET updated_at = NOW(), son_kaynaklar = %s WHERE id = %s",
+            (json_lib.dumps(kaynaklar), conversation_id),
+        )
+    else:
+        cur.execute(
+            "UPDATE conversations SET updated_at = NOW() WHERE id = %s",
+            (conversation_id,),
+        )
+
+    conn.commit()
+    cur.close()
+    conn.close()
+    return str(yeni_id)
+
+def aktif_sohbeti_ayarla(conversation_id: str):
+    _aktif_conversation_id.set(conversation_id)
+
+def son_kaynaklari_getir(conversation_id: str) -> list[dict]:
+    satirlar = pgvector_sorgula(
+        "SELECT son_kaynaklar FROM conversations WHERE id = %s", (conversation_id,)
+    )
+    if not satirlar or not satirlar[0][0]:
+        return []
+    veri = satirlar[0][0]
+    if isinstance(veri, str):
+        import json as json_lib
+        veri = json_lib.loads(veri)
+    return veri
+
+
+async def oncul_kaynagi_ozetle_async(konumlar: list[int]) -> dict:
+    """
+    Konuşma geçmişinde EN SON gösterilen kaynak listesinden, verilen POZİSYONLARDAKİ
+    makaleleri özetler. 'ilk'->1, 'ikinci'->2, 'üçüncü'->3 şeklinde pozisyon numarası verilir.
+    Link kopyalamaya GEREK YOKTUR - backend en son gösterilen kaynak listesini kendisi bulur.
+    """
+    from main import Settings
+
+    conversation_id = _aktif_conversation_id.get()
+    if not conversation_id:
+        return {"ozet": "Aktif sohbet bulunamadı.", "kaynaklar": []}
+
+    kaynaklar = son_kaynaklari_getir(conversation_id)
+    if not kaynaklar:
+        return {"ozet": "Önceki bir kaynak listesi bulunamadı.", "kaynaklar": []}
+
+    secilenler = []
+    for konum in konumlar:
+        idx = konum - 1
+        if 0 <= idx < len(kaynaklar):
+            secilenler.append(kaynaklar[idx])
+
+    if not secilenler:
+        return {"ozet": "Belirtilen pozisyonlarda kaynak bulunamadı.", "kaynaklar": []}
+
+    gorevler = [_makale_ozetle(Settings.llm, m["title"], m["link"]) for m in secilenler[:20]]
+    makale_ozetleri = await asyncio.gather(*gorevler)
+
+    ozet_metni = "\n\n".join(f"**{mo['title']}**\n{mo['ozet']}" for mo in makale_ozetleri)
+
+    return {
+        "ozet": ozet_metni,
+        "kaynaklar": [{"title": m["title"], "link": m["link"]} for m in secilenler],
+    }
+
+def sohbet_adini_guncelle(conversation_id: str, yeni_baslik: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE conversations SET baslik = %s, updated_at = NOW() WHERE id = %s",
+        (yeni_baslik.strip()[:100], conversation_id),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def sohbet_sil(conversation_id: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM conversations WHERE id = %s", (conversation_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    
+def mesaj_ve_sonrasini_sil(conversation_id: str, message_id: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT created_at FROM messages WHERE id = %s AND conversation_id = %s",
+        (message_id, conversation_id),
+    )
+    satir = cur.fetchone()
+    if not satir:
+        cur.close()
+        conn.close()
+        return
+    zaman = satir[0]
+    cur.execute(
+        "DELETE FROM messages WHERE conversation_id = %s AND created_at >= %s",
+        (conversation_id, zaman),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def geri_bildirim_kaydet(message_id: str, tip: str, yorum: str = None):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE messages SET geri_bildirim = %s, geri_bildirim_yorumu = %s WHERE id = %s",
+        (tip, yorum, message_id),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def geri_bildirim_listesi(n: int = 50) -> list[dict]:
+    satirlar = pgvector_sorgula(
+        """
+        SELECT m.id, m.icerik, m.geri_bildirim, m.geri_bildirim_yorumu, m.created_at,
+               (SELECT icerik FROM messages m2
+                WHERE m2.conversation_id = m.conversation_id AND m2.rol = 'user'
+                  AND m2.created_at < m.created_at
+                ORDER BY m2.created_at DESC LIMIT 1) AS soru
+        FROM messages m
+        WHERE m.geri_bildirim IS NOT NULL
+        ORDER BY m.created_at DESC
+        LIMIT %s
+        """,
+        (n,),
+    )
+    return [
+        {
+            "id": str(id_), "cevap": cevap, "tip": tip, "yorum": yorum,
+            "tarih": str(tarih), "soru": soru,
+        }
+        for id_, cevap, tip, yorum, tarih, soru in satirlar
+    ]
+
+BEGENMEME_ESIK = 3  # son 24 saatte bu sayıya ulaşınca uyarı göster
+
+
+def begenmeme_uyarisi() -> dict:
+    satirlar = pgvector_sorgula(
+        "SELECT COUNT(*) FROM messages WHERE geri_bildirim = 'begenmeme' AND created_at >= NOW() - INTERVAL '24 hours'",
+        (),
+    )
+    sayi = satirlar[0][0] if satirlar else 0
+    return {"sayi": sayi, "esik": BEGENMEME_ESIK, "asildi": sayi >= BEGENMEME_ESIK}
+
+
+def arac_bazli_begenmeme_orani() -> list[dict]:
+    satirlar = pgvector_sorgula(
+        """
+        SELECT arac,
+               COUNT(*) AS toplam,
+               COUNT(*) FILTER (WHERE geri_bildirim = 'begenmeme') AS begenmeme
+        FROM messages, jsonb_array_elements_text(COALESCE(araclar, '[]'::jsonb)) AS arac
+        WHERE rol = 'assistant'
+        GROUP BY arac
+        ORDER BY toplam DESC
+        """,
+        (),
+    )
+    sonuc = []
+    for arac, toplam, begenmeme in satirlar:
+        oran = round((begenmeme / toplam) * 100, 1) if toplam else 0.0
+        sonuc.append({"arac": arac, "toplam": toplam, "begenmeme": begenmeme, "oran": oran})
+    return sonuc
+
+async def sadakat_kontrolu(cevap: str, baglam: str, llm) -> str:
+    """
+    Son cevabın, kendisini üreten kaynak metinlere ne kadar sadık olduğunu değerlendirir.
+    Manuel tetikleme ("doğrula" komutu) ile çalışır, otomatik akışın parçası DEĞİL.
+    """
+    if not baglam.strip():
+        return "Doğrulama için kaynak bağlam bulunamadı (yapılandırılmış bir sorgu olabilir, örn. sayım)."
+
+    prompt = (
+        "Sen bir doğrulama uzmanısın. Aşağıda bir ASİSTAN CEVABI ve bu cevabın dayandığı "
+        "KAYNAK METİNLER var. Cevaptaki her önemli iddiayı kaynak metinlerle karşılaştır.\n\n"
+        "1) Cevapta kaynaklarda OLMAYAN veya kaynaklarla ÇELİŞEN bir bilgi var mı? Varsa açıkça belirt.\n"
+        "2) Cevap genel olarak kaynaklara sadık mı?\n\n"
+        f"KAYNAK METİNLER:\n{baglam[:30000]}\n\n"
+        f"ASİSTAN CEVABI:\n{cevap}\n\n"
+        "Değerlendirmen (kısa ve net):"
+    )
+    return await _guvenli_llm_cagrisi(llm, prompt)
+
+async def cache_ile_calistir(anahtar: str, hesaplama_fn) -> str:
+    """
+    Genel amaçlı cache yardımcı fonksiyonu. Herhangi bir "varlık-bazlı, değişmez"
+    hesaplamayı (özet, çeviri, analiz vb.) pgvector'da saklar.
+
+    anahtar: benzersiz, deterministik bir anahtar (örn. "ozet:v1:{link}")
+    hesaplama_fn: cache'de yoksa çalıştırılacak, parametre almayan async fonksiyon
+    """
+    mevcut = pgvector_sorgula(
+        "SELECT deger FROM genel_cache WHERE anahtar = %s", (anahtar,)
+    )
+    if mevcut:
+        print(f"[CACHE HIT] {anahtar}")
+        return mevcut[0][0]
+
+    print(f"[CACHE MISS] {anahtar} - hesaplanıyor")
+    sonuc = await hesaplama_fn()
+
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO genel_cache (anahtar, deger) VALUES (%s, %s) "
+        "ON CONFLICT (anahtar) DO NOTHING",
+        (anahtar, sonuc),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+    return sonuc
+
+
+async def _guvenli_llm_cagrisi(llm, prompt: str) -> str:
+    async with GEMINI_ESZAMANLI_LIMIT:
+        yanit = await llm.acomplete(prompt)
+        await asyncio.sleep(1.5)  # kota aşımını önlemek için nefes payı
+        return str(yanit).strip()
+
+def pgvector_sorgula(sql: str, params: tuple) -> list:
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(sql, params)
+    sonuclar = cur.fetchall()
+    cur.close()
+    conn.close()
+    return sonuclar
+
+
+def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]:
+    """
+    Kullanıcı bir KONU sorduğunda kullanılır ("X hakkında ne var", "Y ile ilgili haber var mı").
+    Tarih veya sayı bazlı listeleme için DEĞİL, konu bazlı arama için kullanılır.
+
+    sorgu: aranacak konu/soru (Türkçe veya İngilizce olabilir)
+    domain: opsiyonel, belirli bir alana filtrelemek için (örn. "ai_tech")
+    source: opsiyonel, belirli bir kaynağa filtrelemek için (örn. "techcrunch", "arstechnica")
+    """
+    from main import index, EŞİK_DEĞERİ
+    from llama_index.core.vector_stores.types import (
+        MetadataFilters, MetadataFilter, FilterOperator, FilterCondition,
+    )
+
+    filtreler = []
+    if domain:
+        filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.CONTAINS))
+    if source:
+        filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
+
+    metadata_filters = (
+        MetadataFilters(filters=filtreler, condition=FilterCondition.AND)
+        if filtreler else None
+    )
+
+    retriever = index.as_retriever(similarity_top_k=8, filters=metadata_filters)
+    nodes = retriever.retrieve(sorgu)
+
+    if not nodes:
+        return []
+
+    en_iyi_skor = max(node.score for node in nodes)
+    if en_iyi_skor < EŞİK_DEĞERİ:
+        return []
+
+    sonuclar = []
+    for node in nodes:
+        if node.score < EŞİK_DEĞERİ:
+            continue
+        meta = node.metadata
+        sonuclar.append({
+            "title": meta.get("title"),
+            "link": meta.get("link"),
+            "published_at": meta.get("published_at"),
+            "domain": meta.get("domain"),
+            "source": meta.get("source"),
+            "icerik_ozeti": node.text[:1500],
+        })
+    return sonuclar
+
+
+def makaleleri_listele(
+    n: int = None,
+    tarih_baslangic: str = None,
+    tarih_bitis: str = None,
+    domain: str = None,
+    source: str = None,
+) -> list[dict]:
+    """
+    Makaleleri kronolojik olarak listeler. "Son N makale", belirli tarih/tarih aralığı,
+    veya belirli kaynak/domain filtresi için kullanılır. Konu bazlı arama için DEĞİL.
+    """
+    sql = """
+        SELECT DISTINCT ON (metadata_->>'link')
+            metadata_->>'title', metadata_->>'link', metadata_->>'published_at',
+            metadata_->>'domain', metadata_->>'source', text
+        FROM data_article_embeddings
+        WHERE 1=1
+    """
+    params = []
+
+    if tarih_baslangic:
+        sql += " AND (metadata_->>'published_at')::date >= %s"
+        params.append(tarih_baslangic)
+    if tarih_bitis:
+        sql += " AND (metadata_->>'published_at')::date <= %s"
+        params.append(tarih_bitis)
+    if domain:
+        sql += " AND metadata_->>'domain' ILIKE %s"
+        params.append(domain)
+    if source:
+        sql += " AND metadata_->>'source' ILIKE %s"
+        params.append(f"%{source}%")
+
+    sql += " ORDER BY metadata_->>'link', metadata_->>'published_at' DESC"
+
+    satirlar = pgvector_sorgula(sql, tuple(params))
+    satirlar.sort(key=lambda r: r[2] or "", reverse=True)
+
+    if n:
+        satirlar = satirlar[:n]
+
+    return [
+        {
+            "title": t, "link": l, "published_at": p,
+            "domain": d, "source": s, "icerik": metin,
+        }
+        for t, l, p, d, s, metin in satirlar
+    ]
+
+
+def makale_sayisi(
+    tarih_baslangic: str = None,
+    tarih_bitis: str = None,
+    domain: str = None,
+    source: str = None,
+    konu: str = None,
+) -> int:
+    """
+    Belirtilen kriterlere uyan makale SAYISINI döndürür (liste değil, tek bir sayı).
+    Kullanıcı "kaç makale", "kaç tane haber" gibi sayım soruları sorduğunda kullanılır.
+    """
+    sql = """
+        SELECT COUNT(DISTINCT metadata_->>'link')
+        FROM data_article_embeddings
+        WHERE 1=1
+    """
+    params = []
+
+    if tarih_baslangic:
+        sql += " AND (metadata_->>'published_at')::date >= %s"
+        params.append(tarih_baslangic)
+    if tarih_bitis:
+        sql += " AND (metadata_->>'published_at')::date <= %s"
+        params.append(tarih_bitis)
+    if domain:
+        sql += " AND metadata_->>'domain' ILIKE %s"
+        params.append(domain)
+    if source:
+        sql += " AND metadata_->>'source' ILIKE %s"
+        params.append(f"%{source}%")
+    if konu:
+        sql += " AND metadata_->>'title' ILIKE %s"
+        params.append(f"%{konu}%")
+
+    sonuc = pgvector_sorgula(sql, tuple(params))
+    return sonuc[0][0] if sonuc else 0
+
+
+def makale_chunklarini_getir(link: str) -> list[str]:
+    """
+    Bir makalenin TÜM chunk'larını, doğru sırada (chunk_index'e göre) döndürür.
+    Doğrudan agent tarafından çağrılan bir tool DEĞİL - makaleleri_ozetle
+    fonksiyonu tarafından kullanılan bir yardımcı fonksiyon.
+    """
+    sql = """
+        SELECT text, metadata_->>'chunk_index', id
+        FROM data_article_embeddings
+        WHERE metadata_->>'link' = %s
+    """
+    satirlar = pgvector_sorgula(sql, (link,))
+
+    def sira_anahtari(satir):
+        _, chunk_index, id_ = satir
+        if chunk_index is not None:
+            return (0, int(chunk_index))
+        return (1, id_)
+
+    satirlar.sort(key=sira_anahtari)
+    return [text for text, _, _ in satirlar]
+
+
+async def _chunk_ozetle(llm, chunk_metni: str, sira: int, toplam: int) -> str:
+    konum = "giriş" if sira == 0 else ("sonuç" if sira == toplam - 1 else "gelişme")
+    prompt = (
+        f"Bu bir makalenin {konum} bölümü ({sira + 1}/{toplam}. parça). "
+        "SADECE bu parçadaki bilgileri 2-3 cümlede özetle:\n\n"
+        f"{chunk_metni}"
+    )
+    return await _guvenli_llm_cagrisi(llm, prompt)
+
+
+
+async def _makale_ozetle(llm, title: str, link: str) -> dict:
+    async def hesapla():
+        chunklar = makale_chunklarini_getir(link)
+        if not chunklar:
+            return "İçerik bulunamadı."
+
+        toplam = len(chunklar)
+        print(f"[ÖZETLEME] '{title[:50]}...' -> {toplam} chunk işleniyor")
+        gorevler = [_chunk_ozetle(llm, c, i, toplam) for i, c in enumerate(chunklar)]
+        parca_ozetleri = await asyncio.gather(*gorevler)
+
+        if toplam == 1:
+            return parca_ozetleri[0]
+
+        birlesik = "\n".join(f"({i+1}) {o}" for i, o in enumerate(parca_ozetleri))
+        reduce_prompt = (
+            f"'{title}' başlıklı makalenin parça parça özetleri aşağıda, sırasıyla "
+            f"giriş-gelişme-sonuç şeklinde. Bunları TEK, akıcı bir paragrafta birleştir:\n\n"
+            f"{birlesik}"
+        )
+        return await _guvenli_llm_cagrisi(llm, reduce_prompt)
+
+    ozet = await cache_ile_calistir(f"ozet:{OZET_VERSIYON}:{link}", hesapla)
+    return {"title": title, "link": link, "ozet": ozet}
+
+async def _hafif_makale_ozetle(llm, title: str, icerik_ilk_chunk: str) -> dict:
+    prompt = f"Şu makaleyi 2-3 cümlede özetle:\n\n{title}\n{icerik_ilk_chunk}"
+    ozet = await _guvenli_llm_cagrisi(llm, prompt)
+    return {"title": title, "ozet": ozet}
+
+async def makaleleri_ozetle_async(
+    n: int = None,
+    tarih_baslangic: str = None,
+    tarih_bitis: str = None,
+    domain: str = None,
+    source: str = None,
+) -> dict:
+    from main import Settings
+
+    makaleler = makaleleri_listele(n, tarih_baslangic, tarih_bitis, domain, source)
+
+    if not makaleler:
+        return {"ozet": "Özetlenecek makale bulunamadı.", "kaynaklar": []}
+
+    if len(makaleler) <= 20:
+        print(f"[ÖZETLEME] {len(makaleler)} makale TAM GÜÇ modunda (hiyerarşik, tüm chunk'lar)")
+        gorevler = [_makale_ozetle(Settings.llm, m["title"], m["link"]) for m in makaleler]
+    else:
+        print(f"[ÖZETLEME] {len(makaleler)} makale HAFİF modda (sadece ilk chunk)")
+        gorevler = [_hafif_makale_ozetle(Settings.llm, m["title"], m["icerik"]) for m in makaleler]
+
+    makale_ozetleri = await asyncio.gather(*gorevler)
+
+    # Nihai "birleştirme" LLM çağrısı KALDIRILDI - artık deterministik, Python'da formatlanıyor
+    ozet_metni = "\n\n".join(
+        f"**{mo['title']}**\n{mo['ozet']}" for mo in makale_ozetleri
+    )
+
+    return {
+        "ozet": ozet_metni,
+        "kaynaklar": [
+            {"title": m["title"], "link": m["link"]} for m in makaleler
+        ],
+    }
+
+async def belirli_makaleleri_ozetle_async(linkler: list[str]) -> dict:
+    """
+    Konuşma geçmişinde daha önce bahsedilmiş, KULLANICININ VERDİĞİ TAM LİNKLERİ
+    özetler. Yeni bir listeleme/arama yapmaz - sadece verilen linkleri işler.
+    """
+    from main import Settings
+
+    if not linkler:
+        return {"ozet": "Özetlenecek makale linki belirtilmedi.", "kaynaklar": []}
+
+    bulunanlar = []
+    for link in linkler:
+        satirlar = pgvector_sorgula(
+            "SELECT DISTINCT metadata_->>'title' FROM data_article_embeddings WHERE metadata_->>'link' = %s LIMIT 1",
+            (link,),
+        )
+        if satirlar and satirlar[0][0]:
+            bulunanlar.append({"title": satirlar[0][0], "link": link})
+
+    if not bulunanlar:
+        return {"ozet": "Belirtilen linklere ait makale veritabanında bulunamadı.", "kaynaklar": []}
+
+    gorevler = [_makale_ozetle(Settings.llm, m["title"], m["link"]) for m in bulunanlar[:20]]
+    makale_ozetleri = await asyncio.gather(*gorevler)
+
+    ozet_metni = "\n\n".join(f"**{mo['title']}**\n{mo['ozet']}" for mo in makale_ozetleri)
+
+    return {
+        "ozet": ozet_metni,
+        "kaynaklar": [{"title": m["title"], "link": m["link"]} for m in bulunanlar],
+    }
+
+
+def gunluk_kullanim_son_7_gun() -> list[dict]:
+    satirlar = pgvector_sorgula(
+        "SELECT tarih, istek_sayisi FROM gunluk_kullanim ORDER BY tarih DESC LIMIT 7", ()
+    )
+    return [{"tarih": str(t), "istek_sayisi": i} for t, i in satirlar]
+
+
+def cache_istatistikleri() -> dict:
+    satirlar = pgvector_sorgula(
+        "SELECT COUNT(*), MIN(created_at), MAX(created_at) FROM genel_cache", ()
+    )
+    sayi, en_eski, en_yeni = satirlar[0]
+    return {
+        "toplam_kayit": sayi or 0,
+        "en_eski": str(en_eski) if en_eski else None,
+        "en_yeni": str(en_yeni) if en_yeni else None,
+    }
+
