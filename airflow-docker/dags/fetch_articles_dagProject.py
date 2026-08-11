@@ -3,7 +3,18 @@ from airflow.providers.databricks.operators.databricks import DatabricksRunNowOp
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.python import PythonOperator
 from datetime import datetime
-from collections import defaultdict  
+from collections import defaultdict 
+import hashlib
+
+def icerik_hash_hesapla(full_text: str) -> str:
+    """
+    dbt'deki sha2(COALESCE(full_text, summary_clean, ''), 256) ile AYNI mantık.
+    raw_articles'da content_hash sütunu yok (o sadece stg_articles'ta hesaplanıyor,
+    ama stg_articles full_text taşımıyor) - bu yüzden burada Python'da üretiyoruz.
+    İki katmanın aynı içerik için aynı hash'i üretmesi, embed_model_version gibi
+    ileride re-embed kararlarını link+hash karşılaştırmasıyla verebilmemiz için şart.
+    """
+    return hashlib.sha256((full_text or "").encode("utf-8")).hexdigest()
 
 def hata_bildirimi_gonder(context):
     import smtplib
@@ -49,13 +60,15 @@ def embed_ve_kaydet():
     from llama_index.core import Settings
     import time
     import psycopg2
-
+    
     GEMINI_API_KEY = Variable.get("gemini_api_key")
     DATABRICKS_TOKEN = Variable.get("databricks_token")
 
     # --- Gemini modellerini LlamaIndex'e tanıt ---
+    EMBED_MODEL_VERSION = "gemini-embedding-001"  # A1: metadata'ya da yazılacak
+
     Settings.embed_model = GoogleGenAIEmbedding(
-        model_name="gemini-embedding-001",
+        model_name=EMBED_MODEL_VERSION,
         api_key=GEMINI_API_KEY,
         embed_batch_size=1,
     )
@@ -86,7 +99,8 @@ def embed_ve_kaydet():
     )
     cursor = connection.cursor()
     cursor.execute("""
-        SELECT link, title, domain, source, published_ts, full_text
+        SELECT link, title, domain, source, published_ts, full_text,
+               source_type, doc_type, extra
         FROM workspace.default.raw_articles
         WHERE full_text IS NOT NULL
     """)
@@ -136,7 +150,8 @@ def embed_ve_kaydet():
     for i in range(0, len(yeni_makaleler), grup_boyutu):
         grup = yeni_makaleler[i:i+grup_boyutu]
         documents = []
-        for link, title, domain, source, published_ts, full_text in grup:
+        for (link, title, domain, source, published_ts, full_text,
+             source_type, doc_type, extra) in grup:
             documents.append(Document(
                 text=full_text,
                 metadata={
@@ -145,6 +160,12 @@ def embed_ve_kaydet():
                     "domain": domain,
                     "source": source,
                     "published_at": str(published_ts),
+                    # --- A1: canonical document model alanları ---
+                    "source_type": source_type,
+                    "doc_type": doc_type,
+                    "extra": extra,
+                    "content_hash": icerik_hash_hesapla(full_text),
+                    "embed_model_version": EMBED_MODEL_VERSION,
                 },
                 doc_id=link,
             ))
