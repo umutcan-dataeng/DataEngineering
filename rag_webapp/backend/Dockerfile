@@ -10,5 +10,6 @@ COPY tools.py .
 COPY config.py .
 COPY pytest.ini .
 COPY tests/ tests/
+COPY domain_schema.py .
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]

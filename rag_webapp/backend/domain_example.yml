@@ -1,0 +1,27 @@
+# domains.yml örnek/referans dosyası. Gerçek dosya Databricks Volume'de durur
+# (config.DOMAINS_YML_YOLU), bu kopya sadece dokümantasyon ve yerel geliştirme
+# referansı içindir - production'a bağlanmaz.
+
+schema_version: 1
+domains:
+  - name: ai_tech
+    display_name: "AI & Teknoloji"
+    sources:
+      - name: techcrunch_ai
+        type: rss_scrape
+        url: "https://techcrunch.com/category/artificial-intelligence/feed/"
+        content_container_class: "entry-content"
+        paragraph_class: "wp-block-paragraph"
+      - name: arstechnica_ai
+        type: rss_scrape
+        url: "https://arstechnica.com/ai/feed"
+        content_container_class: "post-content"
+        paragraph_class: null
+
+  # Faz B1'de eklenecek örnek yapı (henüz AKTİF DEĞİL, sadece referans):
+  # - name: engineering
+  #   display_name: "Mühendislik"
+  #   sources:
+  #     - name: arxiv_cs
+  #       type: arxiv_api
+  #       url: "http://export.arxiv.org/api/query?search_query=cat:cs.SE"
