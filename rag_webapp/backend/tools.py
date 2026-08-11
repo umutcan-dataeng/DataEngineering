@@ -121,9 +121,18 @@ def domains_yaml_getir() -> str:
 
 def domains_yaml_kaydet(icerik: str):
     try:
-        yaml.safe_load(icerik)
+        veri = yaml.safe_load(icerik)
     except yaml.YAMLError as e:
         raise ValueError(f"Geçersiz YAML: {e}")
+
+    if not isinstance(veri, dict):
+        raise ValueError("domains.yml bir sözlük (dict) olmalı, kök seviyede liste veya düz metin olamaz.")
+
+    # A2: sadece sözdizimi değil, ŞEMA da doğrulanıyor - yanlış type değeri,
+    # eksik zorunlu alan veya bilinmeyen enum artık sessizce kaydedilmiyor.
+    from domain_schema import domains_yaml_dogrula
+    domains_yaml_dogrula(veri)
+
     databricks_dosya_yaz(DOMAINS_YML_YOLU, icerik)
 
 
