@@ -68,19 +68,42 @@ class SahteNode:
 
 
 class SahteRetriever:
-    def __init__(self, nodes):
+    """
+    Gerçek pgvector retriever'ının MetadataFilters + CONTAINS davranışını taklit eder.
+    tools.makale_ara artık filtrelemeyi Python tarafında değil, retriever'a
+    (MetadataFilters) devrediyor (madde 7) - mock bunu simüle etmezse test,
+    gerçekte hiç çalışmayan bir filtrelemeyi "geçti" sanabilir.
+    """
+
+    def __init__(self, nodes, filtreler=None):
         self._nodes = nodes
+        self._filtreler = filtreler or []
 
     def retrieve(self, sorgu):
-        return self._nodes
+        if not self._filtreler:
+            return self._nodes
+        sonuc = []
+        for node in self._nodes:
+            uyuyor = True
+            for f in self._filtreler:
+                deger = node.metadata.get(f.key, "")
+                # FilterOperator.CONTAINS -> substring eşleşmesi (gerçek pgvector ile aynı mantık)
+                if f.value not in str(deger):
+                    uyuyor = False
+                    break
+            if uyuyor:
+                sonuc.append(node)
+        return sonuc
 
 
 class SahteIndex:
     def __init__(self, nodes):
         self._nodes = nodes
 
-    def as_retriever(self, similarity_top_k=8):
-        return SahteRetriever(self._nodes)
+    def as_retriever(self, similarity_top_k=8, filters=None):
+        # filters: MetadataFilters(filters=[MetadataFilter(key=..., value=..., operator=...)], ...) ya da None
+        filtre_listesi = filters.filters if filters is not None else []
+        return SahteRetriever(self._nodes, filtre_listesi)
 
 
 def test_makale_ara_esik_altindaki_sonuclari_eler():

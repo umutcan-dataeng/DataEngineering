@@ -1,0 +1,31 @@
+{
+  "tarih": "2026-08-11T20:29:45",
+  "konfigurasyon": {
+    "embed_model": "gemini-embedding-001",
+    "embed_dim": 3072,
+    "vector_table": "article_embeddings",
+    "top_k": 10,
+    "esik": 0.5,
+    "chunking": "SentenceSplitter(1024, 200)",
+    "retrieval": "dense-only",
+    "golden_set_soru_sayisi": 109
+  },
+  "metrikler": {
+    "mrr": 0.9011,
+    "recall@3": 0.9202,
+    "precision@3": 0.3546,
+    "hit@3": 0.9255,
+    "ndcg@3": 0.9024,
+    "recall@5": 0.9309,
+    "precision@5": 0.255,
+    "hit@5": 0.9362,
+    "ndcg@5": 0.9066,
+    "recall@10": 0.9309,
+    "precision@10": 0.2336,
+    "hit@10": 0.9362,
+    "ndcg@10": 0.9066,
+    "bos_donme_orani": 0.0,
+    "soru_sayisi": 109,
+    "pozitif_soru_sayisi": 94
+  }
+}

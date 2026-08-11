@@ -64,6 +64,7 @@ ArticlesPipeline/
 │   ├── backend/
 │   │   ├── main.py           # FastAPI + agent + tüm endpoint'ler
 │   │   ├── tools.py          # agent tool'ları + veritabanı/şema katmanı
+│   │   ├── config.py         # TÜM ortam değişkenleri tek noktada
 │   │   ├── requirements.txt
 │   │   ├── Dockerfile
 │   │   ├── pytest.ini
@@ -71,6 +72,7 @@ ArticlesPipeline/
 │   │   └── tests/            # pytest (47 test)
 │   └── frontend/index.html   # tek dosyalık sohbet arayüzü + admin paneli
 │
+├── setup.sh / setup.ps1      # .env kopyalama + FERNET_KEY üretimi + compose up
 └── article_pipeline_dashboard.pbix
 ```
 
@@ -101,8 +103,8 @@ Gerekli Airflow **Variable**'ları: `gemini_api_key`, `databricks_token`, `gmail
 ### dbt
 
 Databricks `workspace.default` üzerinde çalışır:
-- `stg_articles` — `raw_articles`'tan temizlenmiş, `link` bazında tekilleştirilmiş kayıtlar (`ROW_NUMBER` ile en güncel yayın zamanı seçilir).
-- `daily_article_counts` — domain/source/gün bazında sayım; Power BI ve haftalık rapor bunu kullanır.
+- `stg_articles` — `raw_articles`'tan temizlenmiş, `link` bazında tekilleştirilmiş kayıtlar (`ROW_NUMBER` ile en güncel yayın zamanı seçilir). Varsayılan materialization (`view`).
+- `daily_article_counts` — domain/source/gün bazında sayım; Power BI ve haftalık rapor bunu kullanır. Model içinde `{{ config(materialized='table') }}` ile **tablo** olarak oluşturulur — her sorguda yeniden hesaplanan bir view değil.
 
 Testler (`link` unique + not_null, `title` / `published_at` not_null) pipeline'da ayrı bir task olarak çalışır; başarısız olursa embedding adımı tetiklenmez.
 
@@ -112,7 +114,7 @@ Testler (`link` unique + not_null, `title` / `published_at` not_null) pipeline'd
 
 | Tool | İş |
 |---|---|
-| `makale_ara` | Anlam bazlı arama (`similarity_top_k=8`, skor eşiği 0.5), domain/source filtresi |
+| `makale_ara` | Anlam bazlı arama (`similarity_top_k=8`, skor eşiği 0.5). `domain` / `source` filtreleri LlamaIndex `MetadataFilters` (`CONTAINS`, `AND`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez |
 | `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri |
 | `makale_sayisi` | Kriterlere uyan makale sayısı (tarih, domain, source, konu) |
 | `makaleleri_ozetle` | Hiyerarşik özet (chunk → makale); ≤20 makalede tam güç, üstünde hafif mod; sonuçlar `genel_cache`'te saklanır |
@@ -167,6 +169,12 @@ Cevapla birlikte hangi tool'ların çalıştığı da (`kullanilan_toollar`) dö
 
 **Şema migrasyonu:** `tools.py` içindeki `SEMA_SQL` tüm tabloları ve sonradan eklenen sütunları `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` ile tanımlar. `migrasyonlari_calistir()` uygulama açılışında (`@app.on_event("startup")`) çalışır — yeni bir sütun/tablo için elle `psql` komutu çalıştırmaya gerek yoktur.
 
+**Yapılandırma (`config.py`):** Backend'in tüm ortam değişkenleri tek bir modülde toplanır; `main.py` ve `tools.py` doğrudan `os.getenv` çağırmaz, `config`'ten okur. pgvector bağlantısı (`PG_BAGLANTI`), Gemini model/boyut/kota ayarları, admin token süresi, Databricks host/token, `domains.yml` yolu, CORS listesi ve vektör tablosu adı buradan gelir. Varsayılanlar koda gömülüdür, `.env` ile ezilir.
+
+**CORS:** `ALLOWED_ORIGINS` virgülle ayrılmış bir origin listesidir; belirtilmezse yalnızca `file://` ile açılan yerel arayüze izin verilir (tarayıcı bu durumda `Origin: null` gönderir, `config.py` bunu `file://null` anahtar kelimesiyle karşılar). Artık `allow_origins=["*"]` kullanılmıyor.
+
+**Eşzamanlı kullanıcı izolasyonu:** Aktif sohbetin kimliği modül seviyesinde global bir değişkende değil, `contextvars.ContextVar` içinde tutulur (`tools.py` → `_aktif_conversation_id`). Her istek kendi bağlamını gördüğü için, eşzamanlı iki kullanıcının `oncul_kaynagi_ozetle` çağrıları birbirinin kaynak listesini görmez. `doğrula` komutunun kullandığı bağlam ve son cevap depoları da `conversation_id` anahtarlıdır.
+
 **Testler:** `rag_webapp/backend/tests/` altında pytest ile 47 test — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları ve API endpoint'leri kapsanır.
 
 ```bash
@@ -200,12 +208,13 @@ Token 24 saat geçerlidir; süresi dolduğunda arayüz "oturum sona erdi" modal�
 | Açık pencereyi kapat | `Esc` |
 | Kısayol listesini göster | `?` |
 
-**Frontend (`index.html`)** — bağımlılıksız, tek dosyalık arayüz:
+**Frontend (`index.html`)** — build adımı olmayan tek dosyalık arayüz (yalnızca iki CDN bağımlılığı: markdown için `marked`, sanitizasyon için `DOMPurify`):
 
-- **Sohbet yönetimi:** sol panelde sohbet listesi, "+ Yeni Sohbet", sohbet içinde arama (`Ctrl + K`), sohbet adını değiştirme ve silme (onay modallı).
+- **Sohbet yönetimi:** sol panelde sohbet listesi, "+ Yeni Sohbet", sohbet listesinde başlığa göre arama (`Ctrl + K` arama kutusuna odaklanır), sohbet adını değiştirme ve silme (onay modallı).
 - **Mesajlaşma:** SSE ile token token akan cevaplar, çalışan araçların canlı rozeti, markdown render, kaynak linkleri, "✓ Doğrula" butonu, 👍/👎 geri bildirim.
 - **Mesaj düzenleme:** kullanıcı mesajındaki "✎ Düzenle" ile mesaj ve sonrası silinir, düzenlenen metin yeniden gönderilir.
 - **Erişilebilirlik:** `role` / `aria-label` / `aria-modal` işaretlemeleri, modallarda `Tab` ile odak hapsi, `Esc` ile öncelik sırasına göre kapatma, modal kapanınca odağın tetikleyen elemana dönmesi, `role="status"` canlı bölge ile ekran okuyucu duyuruları.
+- **XSS koruması:** LLM'den gelen cevap metni doğrudan `innerHTML`'e yazılmaz; `DOMPurify.sanitize(marked.parse(...))` zincirinden geçirilir. Bu hem tamamlanmış cevaplarda hem de token token akan canlı metinde uygulanır.
 - **Tema:** Light / Dark / System; `localStorage`'da tutulur ve admin ayarlarıyla senkronize edilir.
 - **Kota göstergesi:** sol panelde günlük kalan istek sayısı progress bar'ı.
 - Talimat metni ve tema gibi tercihler `localStorage`'da saklanır.
@@ -230,14 +239,29 @@ cp airflow-docker/.env.example airflow-docker/.env
 cp rag_webapp/backend/.env.example rag_webapp/backend/.env
 ```
 
-`rag_webapp/backend/.env`:
+`rag_webapp/backend/.env` — tamamı `config.py` tarafından okunur:
+
+*Zorunlu*
 
 | Değişken | Açıklama |
 |---|---|
 | `GEMINI_API_KEY` | https://aistudio.google.com/apikey adresinden alınır |
-| `ADMIN_PASSWORD` | Admin paneli giriş şifresi |
+| `ADMIN_PASSWORD` | Admin paneli giriş şifresi (tanımsızsa giriş her zaman başarısız olur) |
 | `DATABRICKS_HOST` | Workspace host'u (Domains sekmesi için) |
 | `DATABRICKS_TOKEN` | Databricks personal access token (Domains sekmesi için) |
+
+*Opsiyonel — varsayılanı `config.py`'de*
+
+| Değişken | Varsayılan | Açıklama |
+|---|---|---|
+| `ALLOWED_ORIGINS` | `file://null` | Virgülle ayrılmış CORS origin listesi; VPS'te örn. `https://articlespipeline.com` |
+| `PG_HOST` / `PG_PORT` / `PG_DB` / `PG_USER` / `PG_PASSWORD` | `pgvector` / `5432` / `articles_vectordb` / `rag_user` / `rag_password` | pgvector bağlantısı |
+| `VECTOR_TABLE_NAME` | `article_embeddings` | LlamaIndex vektör tablosu (fiziksel tablo adı `data_` ön ekiyle oluşur) |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Agent'ın LLM'i |
+| `GEMINI_EMBED_MODEL` / `GEMINI_EMBED_DIM` | `gemini-embedding-001` / `3072` | Embedding modeli ve boyutu (DAG'deki değerle aynı olmalı) |
+| `GEMINI_GUNLUK_LIMIT` | `500` | Günlük istek kotası (RPD) |
+| `ADMIN_TOKEN_SURESI_SANIYE` | `86400` | Admin oturum ömrü |
+| `DOMAINS_YML_YOLU` | `/Volumes/workspace/default/config_domain/domains.yml` | Databricks Volume'deki config dosyası |
 
 `airflow-docker/.env`:
 
@@ -255,6 +279,13 @@ Ayrıca dbt için `dbt_local_project/dbt_profile/profiles.yml` dosyasını Datab
 ```bash
 cd airflow-docker
 docker compose up -d
+```
+
+Alternatif olarak repo kökündeki kurulum scripti 2. ve 3. adımı birlikte yapar — `.env` dosyalarını şablonlardan kopyalar, boşsa `FERNET_KEY` üretir, `GEMINI_API_KEY` / `ADMIN_PASSWORD` doldurulmamışsa durur, ardından `docker compose up -d` çalıştırıp `rag-backend` sağlıklı olana kadar bekler:
+
+```bash
+./setup.sh            # Linux / macOS
+.\setup.ps1           # Windows PowerShell
 ```
 
 Tüm servisler healthcheck'lerle ayağa kalkar: `airflow-init` şemayı hazırlar ve admin kullanıcıyı oluşturur, diğer Airflow servisleri onun tamamlanmasını bekler; `rag-backend` ise `pgvector` sağlıklı olduktan sonra başlar ve açılışta **şema migrasyonlarını otomatik çalıştırır** — elle `psql` komutu gerekmez.

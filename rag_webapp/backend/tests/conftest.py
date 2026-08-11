@@ -4,9 +4,35 @@ import types
 import pytest
 import psycopg2
 
+def _test_db_host_belirle() -> str:
+    """
+    Testler iki farklı ortamdan çalıştırılabilir:
+      1) Docker konteynerinin İÇİNDEN (docker compose exec) -> 'pgvector' hostname'i
+         Compose'un iç DNS'i sayesinde çözülür.
+      2) Windows/Mac host makineden doğrudan (pytest) -> 'pgvector' hiçbir şeye
+         çözülmez, host makine sadece dışa açılan portu (localhost:5433) görür.
+
+    /.dockerenv dosyası SADECE konteyner içinde var olur (Docker'ın kendi
+    işaretidir, biz koymadık). Bu yüzden host tahmini yerine gerçek ortamı
+    ölçüyoruz - TEST_DB_HOST env değişkeni varsa o her zaman önceliklidir,
+    yoksa otomatik algılama devreye girer.
+    """
+    if os.getenv("TEST_DB_HOST"):
+        return os.getenv("TEST_DB_HOST")
+    return "pgvector" if os.path.exists("/.dockerenv") else "localhost"
+
+
+def _test_db_port_belirle() -> int:
+    if os.getenv("TEST_DB_PORT"):
+        return int(os.getenv("TEST_DB_PORT"))
+    # Konteyner içinde iç port 5432, host'tan bakınca dışa açılan port 5433
+    # (bkz. docker-compose.yml: pgvector servisi "5433:5432")
+    return 5432 if os.path.exists("/.dockerenv") else 5433
+
+
 TEST_PG_BAGLANTI = dict(
-    host=os.getenv("TEST_DB_HOST", "pgvector"),
-    port=int(os.getenv("TEST_DB_PORT", "5432")),
+    host=_test_db_host_belirle(),
+    port=_test_db_port_belirle(),
     dbname=os.getenv("TEST_DB_NAME", "articles_vectordb_test"),
     user=os.getenv("TEST_DB_USER", "rag_user"),
     password=os.getenv("TEST_DB_PASSWORD", "rag_password"),
