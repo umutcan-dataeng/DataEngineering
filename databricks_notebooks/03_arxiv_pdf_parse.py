@@ -9,7 +9,8 @@ import time
 arxiv_satirlari = spark.sql("""
     SELECT link, extra
     FROM workspace.default.raw_articles
-    WHERE source_type = 'arxiv_api' AND doc_type = 'abstract_only'
+    WHERE source_type = 'arxiv_api'
+      AND (full_text IS NULL OR doc_type = 'abstract_only')
 """).collect()
 
 print(f"{len(arxiv_satirlari)} arXiv makalesi PDF'ten metne çevrilecek.")
