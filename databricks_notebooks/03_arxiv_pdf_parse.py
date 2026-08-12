@@ -1,5 +1,5 @@
 # Databricks notebook source
-# MAGIC %pip install docling
+# MAGIC %pip install pdfplumber requests
 
 # COMMAND ----------
 
@@ -7,8 +7,19 @@ dbutils.library.restartPython()
 
 # COMMAND ----------
 
-# Önce gerçek bir arXiv makalesinin pdf_url'ini alalım
+# KARAR NOTU (B2): Docling denendi, Databricks Serverless'te model indirme
+# aşamasında kernel'i çökertti (hem convert() hem download_models() tek başına
+# SIGABRT/exit 134 ile crash etti - Databricks'in kendi tanı aracı da aynı
+# sonuca vardı). PyMuPDF alternatif olarak değerlendirildi ama AGPL-3.0 lisans
+# riski taşıyor. pdfplumber'a karar verildi: MIT lisanslı, saf Python (derlenmiş
+# uzantı/model indirme yok), koordinat bazlı okuma sayesinde çok sütunlu
+# akademik PDF'leri doğru sırayla okuyor. Hız pypdf/PyMuPDF'ten düşük ama
+# bizim ölçekte (günde onlarca-yüzlerce makale) önemsiz.
+
 import json
+import requests
+import io
+import pdfplumber
 
 satir = spark.sql("""
     SELECT title, extra
@@ -24,30 +35,36 @@ print("PDF URL:", test_pdf_url)
 
 # COMMAND ----------
 
-from docling.document_converter import DocumentConverter, PdfFormatOption
-from docling.datamodel.pipeline_options import PdfPipelineOptions
-from docling.datamodel.base_models import InputFormat
+def arxiv_pdf_metnini_cek(pdf_url: str, timeout: int = 30) -> str | None:
+    """
+    arXiv PDF'ini indirip pdfplumber ile düz metne çevirir. Koordinat bazlı
+    okuma sayesinde çok sütunlu akademik düzeni doğru sırayla okur.
+    """
+    try:
+        response = requests.get(pdf_url, timeout=timeout)
+        response.raise_for_status()
+
+        with pdfplumber.open(io.BytesIO(response.content)) as pdf:
+            sayfalar = [sayfa.extract_text() or "" for sayfa in pdf.pages]
+        tam_metin = "\n".join(sayfalar).strip()
+
+        return tam_metin if tam_metin else None
+    except Exception as e:
+        print(f"  PDF çekme hatası ({pdf_url}): {e}")
+        return None
+
+# COMMAND ----------
+
 import time
 
-# HAFİF MOD: OCR ve gelişmiş tablo/layout modellerini kapatıyoruz.
-# arXiv PDF'leri dijital (taranmış değil, native metin), OCR'a gerek yok.
-# Bu ayarlar olmadan Docling varsayılan olarak ağır ML modelleri indirmeye
-# çalışıyor ve Databricks Serverless'te kernel'i tıkayabiliyor (canlıda
-# gözlemlendi: "Fatal error: Python kernel is unresponsive").
-pipeline_options = PdfPipelineOptions()
-pipeline_options.do_ocr = False
-pipeline_options.do_table_structure = False
-
-converter = DocumentConverter(
-    format_options={
-        InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
-    }
-)
-
 baslangic = time.time()
-sonuc = converter.convert(test_pdf_url)
+tam_metin = arxiv_pdf_metnini_cek(test_pdf_url)
 sure = time.time() - baslangic
 
-print(f"Dönüştürme süresi: {sure:.1f} saniye")
-print("--- İlk 1000 karakter ---")
-print(sonuc.document.export_to_markdown()[:1000])
+if tam_metin:
+    print(f"Dönüştürme süresi: {sure:.1f} saniye")
+    print(f"Toplam karakter: {len(tam_metin)}")
+    print("--- İlk 1500 karakter ---")
+    print(tam_metin[:1500])
+else:
+    print("Metin çıkarılamadı.")
