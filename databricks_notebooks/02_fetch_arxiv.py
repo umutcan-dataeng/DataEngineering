@@ -1,4 +1,12 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "5"
+# dependencies = [
+#   "feedparser",
+#   "requests",
+# ]
+# ///
 # MAGIC %pip install feedparser requests
 
 # COMMAND ----------
@@ -19,15 +27,17 @@ with open("/Volumes/workspace/default/config_domain/domains.yml", "r") as f:
 
 # COMMAND ----------
 
-def arxiv_kategorisinden_cek(arxiv_category: str, max_sonuc: int = 50) -> list[dict]:
+def arxiv_kategorisinden_cek(arxiv_category: str, max_sonuc: int = 50, max_deneme: int = 5) -> list[dict]:
     """
     arXiv Atom API'den belirtilen kategorideki en yeni makaleleri çeker.
 
-    NEZAKET KURALI: arXiv istekler arası en az 3 saniye bekleme istiyor
-    (resmi kullanım politikası, teknik zorunluluk değil ama uyulmazsa
-    IP engellenebilir). Bu fonksiyon tek bir kategori için tek istek attığı
-    için burada sleep yok - birden fazla kategori çekilirken çağıran kod
-    aralara sleep koymalı.
+    NEZAKET KURALI: arXiv istekler arası en az 3 saniye bekleme istiyor.
+    Buna ek olarak 429 (rate limit) yanıtına karşı üstel geri çekilme (exponential
+    backoff) ile retry yapıyoruz - canlıda gözlemlendi: art arda denemeler (özellikle
+    Run All sırasında önceki başarısız çalıştırmalardan kalan istekler) 429'a
+    sebep oluyor. requests + User-Agent kullanıyoruz (feedparser'ın kendi HTTP
+    istemcisi User-Agent göndermiyor, bu bazı API'lerde daha sıkı limitlemeye
+    yol açabiliyor).
     """
     url = (
         f"http://export.arxiv.org/api/query?"
@@ -35,7 +45,36 @@ def arxiv_kategorisinden_cek(arxiv_category: str, max_sonuc: int = 50) -> list[d
         f"&sortBy=submittedDate&sortOrder=descending"
         f"&start=0&max_results={max_sonuc}"
     )
-    feed = feedparser.parse(url)
+    headers = {"User-Agent": "ArticlesPipeline/1.0 (mailto:umutcan.okumus23@gmail.com)"}
+
+    ham_icerik = None
+    for deneme in range(1, max_deneme + 1):
+        try:
+            response = requests.get(url, headers=headers, timeout=45)
+        except requests.exceptions.RequestException as e:
+            # ReadTimeout, ConnectionError vb. - arXiv sunucusu yavaş/erişilemez
+            bekleme = 10 * deneme
+            print(f"  [arXiv] Bağlantı hatası (deneme {deneme}/{max_deneme}): {e}")
+            print(f"  [arXiv] {bekleme}sn bekleniyor...")
+            time.sleep(bekleme)
+            continue
+
+        if response.status_code == 200:
+            ham_icerik = response.text
+            break
+        if response.status_code == 429:
+            bekleme = 10 * deneme
+            print(f"  [arXiv] 429 rate limit (deneme {deneme}/{max_deneme}), {bekleme}sn bekleniyor...")
+            time.sleep(bekleme)
+        else:
+            print(f"  [arXiv] Beklenmeyen HTTP {response.status_code}, atlanıyor.")
+            return []
+
+    if ham_icerik is None:
+        print(f"  [arXiv] {max_deneme} denemeden sonra vazgeçildi: {arxiv_category}")
+        return []
+
+    feed = feedparser.parse(ham_icerik)
 
     makaleler = []
     for entry in feed.entries:
@@ -58,6 +97,20 @@ def arxiv_kategorisinden_cek(arxiv_category: str, max_sonuc: int = 50) -> list[d
         })
 
     return makaleler
+
+# COMMAND ----------
+
+import feedparser
+import requests
+
+# 1. Ham HTTP isteğini test et
+test_url = "http://export.arxiv.org/api/query?search_query=cat:cs.SE&start=0&max_results=5"
+try:
+    response = requests.get(test_url, timeout=15)
+    print("HTTP status:", response.status_code)
+    print("İlk 500 karakter:", response.text[:500])
+except Exception as e:
+    print("HATA:", e)
 
 # COMMAND ----------
 
@@ -203,4 +256,73 @@ spark.sql("""
     SELECT domain, source, source_type, doc_type, COUNT(*) as adet
     FROM workspace.default.raw_articles
     GROUP BY domain, source, source_type, doc_type
+""").show(truncate=False)
+
+# COMMAND ----------
+
+spark.sql("""
+    SELECT domain, source, source_type, doc_type, COUNT(*) as adet
+    FROM workspace.default.raw_articles
+    GROUP BY domain, source, source_type, doc_type
+    ORDER BY adet DESC
+""").show(truncate=False)
+
+# COMMAND ----------
+
+spark.sql("""
+    SELECT title, summary, extra, published, published_ts, summary_clean
+    FROM workspace.default.raw_articles
+    WHERE source_type = 'arxiv_api'
+    LIMIT 3
+""").show(truncate=80)
+
+# COMMAND ----------
+
+# COMMAND ----------
+
+# Tüm tabloyu (kaynak fark etmeksizin) tarih/özet temizliğinden geçir.
+# 01_fetch_articles.py'deki mantıkla AYNI - RSS makaleleri "EEE, dd MMM..."
+# formatında tarih taşıyor, arXiv ise ISO 8601 ("2026-08-11T16:00:55Z").
+# to_timestamp'e İKİ formatı da deneyen bir coalesce ile besliyoruz ki
+# tek hücre her iki source_type'ı da doğru parse etsin.
+
+spark.conf.set("spark.sql.legacy.timeParserPolicy", "LEGACY")
+
+# COMMAND ----------
+
+from pyspark.sql.functions import to_timestamp, regexp_replace, coalesce, col
+
+df_clean = spark.table("workspace.default.raw_articles")
+
+from pyspark.sql.functions import expr
+
+df_clean = df_clean.withColumn(
+    "published_ts",
+    coalesce(
+        expr("try_to_timestamp(published, 'EEE, dd MMM yyyy HH:mm:ss Z')"),   # RSS formatı
+        expr("try_to_timestamp(published, \"yyyy-MM-dd'T'HH:mm:ss'Z'\")"),    # arXiv ISO 8601 formatı
+    )
+)
+
+df_clean = df_clean.withColumn(
+    "summary_clean",
+    regexp_replace(col("summary"), "<[^>]+>", "")  # arXiv'de HTML tag'i yok ama zararsız, RSS için gerekli
+)
+
+df_clean.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("workspace.default.raw_articles")
+
+spark.sql("""
+    SELECT source_type, COUNT(*) as toplam,
+           COUNT(published_ts) as published_ts_dolu,
+           COUNT(summary_clean) as summary_clean_dolu
+    FROM workspace.default.raw_articles
+    GROUP BY source_type
+""").show(truncate=False)
+
+# COMMAND ----------
+
+spark.sql("""
+    SELECT source_type, doc_type, COUNT(*) as adet
+    FROM workspace.default.stg_articles
+    GROUP BY source_type, doc_type
 """).show(truncate=False)
