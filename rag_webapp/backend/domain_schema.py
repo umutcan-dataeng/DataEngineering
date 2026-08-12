@@ -63,8 +63,14 @@ class Source(BaseModel):
 class Domain(BaseModel):
     name: str = Field(..., min_length=1, description="Domain kodu, örn. 'ai_tech'")
     display_name: str = Field(..., min_length=1, description="Frontend'de gösterilecek ad")
+    esik: float = Field(
+        default=0.5,
+        ge=0.0, le=1.0,
+        description="Faz A3'te golden eval set ile kalibre edilen, domain'e özel retrieval "
+                     "eşiği. Global main.py sabiti yerine buradan okunur. Yeni domain "
+                     "eklenip unutulursa 0.5'e (eski davranış) düşer, hata fırlatmaz.",
+    )
     sources: list[Source] = Field(..., min_length=1, description="En az bir kaynak zorunlu")
-
 
 class DomainsConfig(BaseModel):
     schema_version: int = Field(default=1, description="Şema sürümü, ileride kırıcı değişiklik takibi için")
@@ -81,3 +87,4 @@ def domains_yaml_dogrula(veri: dict) -> DomainsConfig:
         return DomainsConfig(**veri)
     except Exception as e:
         raise ValueError(f"domains.yml şeması geçersiz: {e}")
+

@@ -60,6 +60,7 @@ from tools import (
     begenmeme_uyarisi,
     arac_bazli_begenmeme_orani,
     migrasyonlari_calistir,
+    domain_esiklerini_yukle,
 )
 
 DOGRULA_KOMUTU = "doğrula"
@@ -99,7 +100,7 @@ vector_store = PGVectorStore.from_params(
 )
 index = VectorStoreIndex.from_vector_store(vector_store)
 
-EŞİK_DEĞERİ = 0.5
+
 
 tools = [
     FunctionTool.from_defaults(
@@ -200,6 +201,7 @@ app = FastAPI()
 @app.on_event("startup")
 def uygulama_baslarken():
     migrasyonlari_calistir()
+    domain_esiklerini_yukle()
 
 app.add_middleware(
     CORSMiddleware,

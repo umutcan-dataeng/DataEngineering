@@ -96,6 +96,43 @@ DATABRICKS_HOST = config.DATABRICKS_HOST
 DATABRICKS_TOKEN_DOSYA = config.DATABRICKS_TOKEN
 DOMAINS_YML_YOLU = config.DOMAINS_YML_YOLU
 
+# --- A3: domain başına retrieval eşiği (uygulama başlangıcında BİR KEZ okunur) ---
+_domain_esikleri_cache: dict[str, float] = {}
+_VARSAYILAN_ESIK = 0.5
+
+
+def domain_esiklerini_yukle():
+    """
+    domains.yml'daki her domain için 'esik' alanını okuyup bellekte tutar.
+    Uygulama başlarken (main.py startup event'i) BİR KEZ çağrılır - her
+    makale_ara çağrısında Databricks'e HTTP isteği atmamak için.
+
+    Admin panelinden domains.yml güncellenirse, yeni eşiğin devreye girmesi
+    için backend'in yeniden başlatılması (docker compose restart rag-backend)
+    gerekir - bilinçli bir basitleştirme, Faz A3 kapsamında yeterli.
+    """
+    global _domain_esikleri_cache
+    try:
+        icerik = domains_yaml_getir()
+        veri = yaml.safe_load(icerik)
+        from domain_schema import domains_yaml_dogrula
+        config_obj = domains_yaml_dogrula(veri)
+        _domain_esikleri_cache = {d.name: d.esik for d in config_obj.domains}
+        print(f"[DOMAIN EŞİKLERİ] Yüklendi: {_domain_esikleri_cache}")
+    except Exception as e:
+        print(f"[DOMAIN EŞİKLERİ] Yüklenemedi, varsayılan ({_VARSAYILAN_ESIK}) kullanılacak: {e}")
+        _domain_esikleri_cache = {}
+
+
+def domain_esigini_getir(domain: str = None) -> float:
+    """
+    Bir domain için kalibre edilmiş eşiği döndürür. domain None ise veya
+    cache'te yoksa (henüz kalibre edilmemiş yeni domain) varsayılana düşer.
+    """
+    if not domain:
+        return _VARSAYILAN_ESIK
+    return _domain_esikleri_cache.get(domain, _VARSAYILAN_ESIK)
+
 
 def databricks_dosya_oku(yol: str) -> str:
     url = f"https://{DATABRICKS_HOST}/api/2.0/fs/files{yol}"
@@ -579,14 +616,18 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
     domain: opsiyonel, belirli bir alana filtrelemek için (örn. "ai_tech")
     source: opsiyonel, belirli bir kaynağa filtrelemek için (örn. "techcrunch", "arstechnica")
     """
-    from main import index, EŞİK_DEĞERİ
+    from main import index
     from llama_index.core.vector_stores.types import (
         MetadataFilters, MetadataFilter, FilterOperator, FilterCondition,
     )
 
+    # A3: EŞİK_DEĞERİ artık main.py'de global sabit değil, domain'e göre
+    # kalibre edilmiş değer domain_esiklerini_yukle() cache'inden okunuyor.
+    esik = domain_esigini_getir(domain)
+
     filtreler = []
     if domain:
-        filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.CONTAINS))
+        filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
     if source:
         filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
 
@@ -602,12 +643,12 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         return []
 
     en_iyi_skor = max(node.score for node in nodes)
-    if en_iyi_skor < EŞİK_DEĞERİ:
+    if en_iyi_skor < esik:
         return []
 
     sonuclar = []
     for node in nodes:
-        if node.score < EŞİK_DEĞERİ:
+        if node.score < esik:
             continue
         meta = node.metadata
         sonuclar.append({
@@ -631,7 +672,16 @@ def makaleleri_listele(
     """
     Makaleleri kronolojik olarak listeler. "Son N makale", belirli tarih/tarih aralığı,
     veya belirli kaynak/domain filtresi için kullanılır. Konu bazlı arama için DEĞİL.
+
+    GÜVENLİK SINIRI: n, tarih_baslangic ve tarih_bitis'in HİÇBİRİ verilmezse
+    (agent belirsiz bir "son gelişmeler" tarzı soru için bu tool'u yanlışlıkla
+    seçerse), sorgu tüm korpusu döndürebilir - bu hem token israfı hem de LLM'e
+    alakasız bağlam yığar (canlıda gözlemlendi: "Anthropic'in son gelişmeleri
+    neler" sorusunda 173 makale, ~115K token). Bu durumda n=20'ye zorlanır.
     """
+    if n is None and tarih_baslangic is None and tarih_bitis is None:
+        n = 20
+
     sql = """
         SELECT DISTINCT ON (metadata_->>'link')
             metadata_->>'title', metadata_->>'link', metadata_->>'published_at',

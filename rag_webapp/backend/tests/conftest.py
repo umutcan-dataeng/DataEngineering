@@ -170,7 +170,6 @@ def _main_modulunu_sahte_yap(monkeypatch):
         return
 
     sahte_main = types.ModuleType("main")
-    sahte_main.EŞİK_DEĞERİ = 0.5
     sahte_main.index = None
 
     class SahteSettings:
