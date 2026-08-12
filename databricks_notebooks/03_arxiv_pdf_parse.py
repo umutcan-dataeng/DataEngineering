@@ -39,13 +39,18 @@ def arxiv_pdf_metnini_cek(pdf_url: str, timeout: int = 30) -> str | None:
     """
     arXiv PDF'ini indirip pdfplumber ile düz metne çevirir. Koordinat bazlı
     okuma sayesinde çok sütunlu akademik düzeni doğru sırayla okur.
+
+    x_tolerance=1: pdfplumber'ın varsayılan boşluk toleransı (3) LaTeX
+    üretimi PDF'lerde kelimeleri birbirine yapıştırıyor (canlıda gözlemlendi:
+    "AgenticcodingREADMEslikeCLAUDE.md"). Düşük tolerans karakterler arası
+    mesafeyi daha sıkı yorumlayıp boşlukları doğru tespit ediyor.
     """
     try:
         response = requests.get(pdf_url, timeout=timeout)
         response.raise_for_status()
 
         with pdfplumber.open(io.BytesIO(response.content)) as pdf:
-            sayfalar = [sayfa.extract_text() or "" for sayfa in pdf.pages]
+            sayfalar = [sayfa.extract_text(x_tolerance=1) or "" for sayfa in pdf.pages]
         tam_metin = "\n".join(sayfalar).strip()
 
         return tam_metin if tam_metin else None
