@@ -39,6 +39,8 @@ class Source(BaseModel):
         description="Toplama yöntemi. Belirtilmezse rss_scrape varsayılır (geriye uyumluluk).",
     )
     url: str = Field(..., min_length=1, description="RSS feed URL'i ya da API endpoint'i")
+
+    # --- rss_scrape'e özel ---
     content_container_class: Optional[str] = Field(
         default=None, description="rss_scrape için: makale gövdesinin CSS class'ı"
     )
@@ -46,16 +48,32 @@ class Source(BaseModel):
         default=None, description="rss_scrape için: paragraf CSS class'ı (opsiyonel, null olabilir)"
     )
 
+    # --- arxiv_api'ye özel (Faz B1) ---
+    arxiv_category: Optional[str] = Field(
+        default=None,
+        description="arxiv_api için ZORUNLU: arXiv kategori kodu, örn. 'cs.SE', 'cs.AI'.",
+    )
+    max_sonuc: int = Field(
+        default=50,
+        ge=1, le=200,
+        description="arxiv_api için: tek çekimde en fazla kaç makale istensin (arXiv nezaket "
+                     "kuralı gereği makul tutulmalı, varsayılan 50).",
+    )
+
     @model_validator(mode="after")
-    def rss_scrape_zorunlu_alanlar(self) -> "Source":
+    def kaynak_turune_gore_zorunlu_alanlar(self) -> "Source":
         """
-        type=rss_scrape ise content_container_class zorunlu (scraper'ın makale
-        gövdesini bulabilmesi için). arxiv_api/pubmed_api için bu alan anlamsız,
-        zorunlu tutmuyoruz - onların kendi zorunlu alanları Faz B/E'de eklenecek.
+        Her source_type'ın kendine özel zorunlu alanı var. Yanlış/eksik alanla
+        kaydedilen bir kaynak, ingestion çalışırken (Databricks'te, saatler sonra)
+        değil, admin panelinden kaydedilirken (anında) reddedilsin istiyoruz.
         """
         if self.type == KaynakTuru.RSS_SCRAPE and not self.content_container_class:
             raise ValueError(
                 f"Kaynak '{self.name}': type=rss_scrape iken content_container_class zorunludur."
+            )
+        if self.type == KaynakTuru.ARXIV_API and not self.arxiv_category:
+            raise ValueError(
+                f"Kaynak '{self.name}': type=arxiv_api iken arxiv_category zorunludur (örn. 'cs.SE')."
             )
         return self
 
