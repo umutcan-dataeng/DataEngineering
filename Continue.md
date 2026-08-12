@@ -1,6 +1,8 @@
 ![alt text](image.png)
 ![alt text](image-1.png)
 ![alt text](image-2.png)
+![alt text](image-3.png)
+![alt text](image-4.png)
 # Continue — Nerede Kaldım?
 
 _Son güncelleme: 2026-08-10 · Branch: `umutcanokumus-patch-1`_
