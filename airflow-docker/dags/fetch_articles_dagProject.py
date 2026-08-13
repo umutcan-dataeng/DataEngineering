@@ -166,6 +166,18 @@ def embed_ve_kaydet():
             user="rag_user", password="rag_password",
         )
         pg_cursor = pg_conn.cursor()
+
+        # Silmeden ÖNCE, hangi makalelerin (link + başlık + kaç chunk'ının)
+        # silineceğini görelim - "27 chunk silindi" yerine "hangi 27 chunk,
+        # hangi makalelere ait" bilgisi.
+        pg_cursor.execute("""
+            SELECT metadata_->>'ref_doc_id', metadata_->>'title', COUNT(*)
+            FROM data_article_embeddings
+            WHERE metadata_->>'ref_doc_id' = ANY(%s)
+            GROUP BY metadata_->>'ref_doc_id', metadata_->>'title'
+        """, (guncellenecek_linkler,))
+        silinecekler = pg_cursor.fetchall()
+
         pg_cursor.execute(
             "DELETE FROM data_article_embeddings WHERE metadata_->>'ref_doc_id' = ANY(%s)",
             (guncellenecek_linkler,),
@@ -174,7 +186,17 @@ def embed_ve_kaydet():
         pg_conn.commit()
         pg_cursor.close()
         pg_conn.close()
-        print(f"  {silinen} eski/kısmi chunk silindi.")
+
+        print(f"  {silinen} eski/kısmi chunk silindi ({len(silinecekler)} makaleden):")
+        for link, baslik, adet in silinecekler:
+            baslik_kisa = (baslik or "?")[:55]
+            print(f"    - [{baslik_kisa}] {adet} chunk silindi ({link})")
+        # guncellenecek_linkler içinde olup pgvector'da HİÇ kaydı olmayanlar
+        # (yani "silinen" değil "yeni") - bu farkı da netleştirelim.
+        silinen_linkler = {row[0] for row in silinecekler}
+        hic_kaydi_olmayanlar = set(guncellenecek_linkler) - silinen_linkler
+        if hic_kaydi_olmayanlar:
+            print(f"  ({len(hic_kaydi_olmayanlar)} link zaten hiç embed edilmemişti, silinecek bir şey yoktu)")
 
     if not yeni_makaleler:
         print("İşlenecek yeni makale yok, çıkılıyor.")
@@ -242,7 +264,10 @@ def embed_ve_kaydet():
             return
         if _pencere_token_sayaci + eklenecek_token > TPM_GUVENLI_SINIR:
             bekleme = max(0, 60 - gecen_sure) + 2
-            print(f"    TPM güvenli sınıra yaklaşıldı, {bekleme:.0f}sn bekleniyor...")
+            print(f"    TPM güvenli sınıra ulaşıldı: bu dakika penceresinde şimdiye kadar "
+                  f"~{_pencere_token_sayaci} token gönderildi, +{eklenecek_token} token daha "
+                  f"eklenirse {_pencere_token_sayaci + eklenecek_token} token olacaktı "
+                  f"(sınır: {TPM_GUVENLI_SINIR}). {bekleme:.0f}sn bekleniyor...")
             time.sleep(bekleme)
             _pencere_baslangic = time.time()
             _pencere_token_sayaci = 0
@@ -255,21 +280,23 @@ def embed_ve_kaydet():
         for deneme in range(1, max_deneme + 1):
             try:
                 VectorStoreIndex(nodes=nodes, storage_context=storage_context)
-                # embed_batch_size=20 olduğu için gerçek API çağrısı sayısı
-                # chunk sayısının ~1/20'si. Tam chunk sayısını saymak
-                # RPD'yi gereksiz erken tüketmiş gösterip birikintiyi
-                # günlerce uzatıyordu - gerçeğe yakın sayım için düzeltildi.
                 import math
                 gercek_cagri_tahmini = math.ceil(len(nodes) / 20)
                 _gunluk_istek_sayaci += gercek_cagri_tahmini
                 return True
             except Exception as e:
-                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                hata_metni = str(e)
+                if "429" in hata_metni or "RESOURCE_EXHAUSTED" in hata_metni:
                     bekleme = 30 * deneme
-                    print(f"    429 (deneme {deneme}/{max_deneme}), {bekleme}sn bekleniyor...")
+                    # Gemini'nin 429 mesajı hangi limite (RPM/TPM/RPD) takıldığımızı
+                    # genelde açıkça belirtir - bunu kırpıp gösteriyoruz, kör bir
+                    # "429 aldık" yerine "neden aldık" bilgisi veriyor.
+                    kisa_sebep = hata_metni[:300].replace("\n", " ")
+                    print(f"    429 (deneme {deneme}/{max_deneme}), {bekleme}sn bekleniyor... "
+                          f"Sebep: {kisa_sebep}")
                     time.sleep(bekleme)
                 else:
-                    print(f"    Beklenmeyen hata: {e}")
+                    print(f"    Beklenmeyen hata: {hata_metni[:300]}")
                     return False
         print(f"    {max_deneme} denemeden sonra vazgeçildi, bir sonraki DAG çalışmasında tekrar denenecek.")
         return False
@@ -317,6 +344,7 @@ def embed_ve_kaydet():
             for node in tum_node_lar:
                 node_token = token_tahmini(node.text)
                 if mevcut_alt_grup and (mevcut_alt_grup_token + node_token > TPM_GUVENLI_SINIR):
+                    # Bu chunk eklenirse sınır aşılacaktı - sepeti burada kapat.
                     alt_gruplar.append(mevcut_alt_grup)
                     mevcut_alt_grup = []
                     mevcut_alt_grup_token = 0
@@ -327,6 +355,16 @@ def embed_ve_kaydet():
 
             print(f"    Toplam {len(tum_node_lar)} chunk, {len(alt_gruplar)} alt gruba bölündü "
                   f"(TPM güvenli sınırı: {TPM_GUVENLI_SINIR} token/alt-grup).")
+            if len(alt_gruplar) > 1:
+                # Her alt grubun neden orada kesildiğini göster: bölme kriteri
+                # chunk SAYISI değil, o alt gruptaki chunk'ların TOPLAM tahmini
+                # token hacmi - aynı chunk sayısı farklı makalelerde farklı
+                # sayıda alt gruba bölünebilir (metnin karakter yoğunluğuna bağlı).
+                for alt_i, alt_grup in enumerate(alt_gruplar, start=1):
+                    alt_grup_token = sum(token_tahmini(n.text) for n in alt_grup)
+                    print(f"      -> Alt grup {alt_i}: {len(alt_grup)} chunk, "
+                          f"~{alt_grup_token} token (sınır {TPM_GUVENLI_SINIR}'e "
+                          f"{'yakın, bir sonraki chunk sığmadı' if alt_i < len(alt_gruplar) else 'kadar son parça'})")
 
             toplam_basarili_chunk = 0
             for alt_i, alt_grup in enumerate(alt_gruplar, start=1):
