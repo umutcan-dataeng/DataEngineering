@@ -235,14 +235,23 @@ def embed_ve_kaydet():
             print(f"    [{baslik}] {orijinal_sayi} chunk üretildi (sınır aşılmadı)")
         return nodes
 
-    # --- TPM (dakikalık token) bütçe takibi ---
-    # Gemini Embedding 1: RPM 100, TPM 30.000, RPD 1.000. embed_batch_size
-    # RPM'i korur ama TPM'i DEĞİŞTİRMEZ. Gönderdiğimiz tahmini token miktarını
-    # kendimiz takip edip, güvenli sınıra (%80=24.000) yaklaşınca dakikalık
-    # pencerenin sıfırlanmasını bekliyoruz.
-    TPM_GUVENLI_SINIR = 24000
-    _pencere_baslangic = time.time()
-    _pencere_token_sayaci = 0
+    # 24000 (%80) yetersiz kaldı - canlıda 429 alındı (grafik: hem TPM hem RPM
+    # peak sınıra dayandı). İki muhtemel sebep: (1) karakter/4 token tahmini
+    # teknik/akademik metinde gerçek token sayısını düşük gösteriyor olabilir,
+    # (2) Gemini'nin TPM penceresi KAYAN (rolling) 60sn, bizim _pencere_baslangic
+    # mekanizmamız ise SABİT pencere - ikisi tam hizalı olmayabilir, "bizim
+    # pencere temiz" dediğimiz an Gemini'nin gerçek penceresinde önceki
+    # makalenin token'ları hâlâ aktif olabilir. %50'lik pay bu iki belirsizliği
+    # de yutacak kadar geniş. Alt gruplar artık ~18-19 chunk'a düşer
+    # (embed_batch_size=20'ye yakın), bu da gerçek API istek sayısını
+    # ARTIRMAZ (ceil(19/20)=1 vs önceki ceil(30/20)=2 - aslında azaltabilir).
+    TPM_GUVENLI_SINIR = 15000
+    # KAYAN PENCERE: her isteğin (zaman_damgasi, token_miktari) çiftini
+    # tutuyoruz. "60 saniye geçti mi, sıfırla" gibi kaba bir sabit pencere
+    # yerine, HER kontrol anında "son 60 saniyede gerçekten ne kadar token
+    # gönderildi" hesaplanıyor - Gemini'nin kendi kayan pencere davranışıyla
+    # birebir örtüşen bir mantık, hizalanma garantisi yok sorununu çözer.
+    _istek_gecmisi = []  # [(zaman, token), ...]
 
     # --- RPD (günlük istek) bütçe takibi ---
     # Büyük birikme (örn. bir gün atlanıp ertesi gün 300+ makale) RPD'yi
@@ -255,22 +264,33 @@ def embed_ve_kaydet():
     def token_tahmini(metin: str) -> int:
         return max(1, len(metin) // 4)
 
+    def _pencere_temizle():
+        """Son 60 saniyeden eski kayıtları at - kayan pencerenin dışında kalanlar."""
+        simdi = time.time()
+        while _istek_gecmisi and (simdi - _istek_gecmisi[0][0]) > 60:
+            _istek_gecmisi.pop(0)
+
+    def _pencerede_toplam_token() -> int:
+        _pencere_temizle()
+        return sum(token for _, token in _istek_gecmisi)
+
     def tpm_bekle_gerekirse(eklenecek_token: int):
-        nonlocal _pencere_baslangic, _pencere_token_sayaci
-        gecen_sure = time.time() - _pencere_baslangic
-        if gecen_sure > 60:
-            _pencere_baslangic = time.time()
-            _pencere_token_sayaci = 0
-            return
-        if _pencere_token_sayaci + eklenecek_token > TPM_GUVENLI_SINIR:
-            bekleme = max(0, 60 - gecen_sure) + 2
-            print(f"    TPM güvenli sınıra ulaşıldı: bu dakika penceresinde şimdiye kadar "
-                  f"~{_pencere_token_sayaci} token gönderildi, +{eklenecek_token} token daha "
-                  f"eklenirse {_pencere_token_sayaci + eklenecek_token} token olacaktı "
+        mevcut_toplam = _pencerede_toplam_token()
+        if mevcut_toplam + eklenecek_token > TPM_GUVENLI_SINIR:
+            # En eski kaydın pencereden çıkmasını bekle - bu, "60sn sabit
+            # bekle" yerine SADECE gereken kadar bekler, genelde daha kısa.
+            simdi = time.time()
+            en_eski_zaman = _istek_gecmisi[0][0] if _istek_gecmisi else simdi
+            bekleme = max(0, 60 - (simdi - en_eski_zaman)) + 2
+            print(f"    TPM güvenli sınıra ulaşıldı: son 60sn'de (kayan pencere) "
+                  f"~{mevcut_toplam} token gönderildi, +{eklenecek_token} token daha "
+                  f"eklenirse {mevcut_toplam + eklenecek_token} token olacaktı "
                   f"(sınır: {TPM_GUVENLI_SINIR}). {bekleme:.0f}sn bekleniyor...")
             time.sleep(bekleme)
-            _pencere_baslangic = time.time()
-            _pencere_token_sayaci = 0
+            _pencere_temizle()
+
+    def _istek_kaydet(token_miktari: int):
+        _istek_gecmisi.append((time.time(), token_miktari))
 
     def rpd_asildi_mi() -> bool:
         return _gunluk_istek_sayaci >= RPD_GUVENLI_SINIR
@@ -302,7 +322,6 @@ def embed_ve_kaydet():
         return False
 
     def grup_isle(makale_listesi, grup_boyutu, etiket=""):
-        nonlocal _pencere_token_sayaci
         toplam_makale = len(makale_listesi)
         for i in range(0, toplam_makale, grup_boyutu):
             if rpd_asildi_mi():
@@ -378,7 +397,7 @@ def embed_ve_kaydet():
 
                 basarili = index_e_yaz_retry_ile(alt_grup)
                 if basarili:
-                    _pencere_token_sayaci += alt_grup_token
+                    _istek_kaydet(alt_grup_token)
                     toplam_basarili_chunk += len(alt_grup)
                     print(f"    ✓ Alt grup {alt_i}/{len(alt_gruplar)}: "
                           f"{len(alt_grup)} chunk, ~{alt_grup_token} token YAZILDI.")
