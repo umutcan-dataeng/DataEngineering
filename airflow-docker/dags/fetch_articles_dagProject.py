@@ -60,10 +60,13 @@ def embed_ve_kaydet():
     from llama_index.llms.google_genai import GoogleGenAI
     from llama_index.core.schema import TransformComponent
     from llama_index.core import Settings
-    import time
-    import psycopg2
-    import math
+    from datetime import datetime as dt, timedelta, timezone
     from collections import defaultdict
+    from google import genai
+    import time
+    import math
+    import re
+    import psycopg2
     
     
     GEMINI_API_KEY = Variable.get("gemini_api_key")
@@ -216,8 +219,8 @@ def embed_ve_kaydet():
     # civarı, daha büyük pencere değil - "context cliff" ~2500 token'da
     # kaliteyi düşürüyor). Fark chunk boyutunda değil, referans/bibliyografya
     # bölümünün embed öncesi kesilmiş olmasında (03_arxiv_pdf_parse.py).
-    splitter = SentenceSplitter(chunk_size=1024, chunk_overlap=200)
-    MAKALE_BASINA_MAX_CHUNK = 40
+    splitter = SentenceSplitter(chunk_size=2048, chunk_overlap=200)
+    MAKALE_BASINA_MAX_CHUNK = 50
 
     def belge_tipine_gore_chunkla(document) -> list:
         doc_type = document.metadata.get("doc_type", "news")
@@ -261,9 +264,45 @@ def embed_ve_kaydet():
     # bilinçli erteleme) - kalan makaleler idempotency sayesinde ERTESİ GÜN
     # otomatik devam eder.
     RPD_GUVENLI_SINIR = 800
-    _gunluk_istek_sayaci = 0
 
-    from google import genai
+    def _kota_gunu() -> str:
+        # RPD gece yarısı Pasifik'te (08:00 UTC) sıfırlanır
+        return (dt.now(timezone.utc) - timedelta(hours=8)).date().isoformat()
+
+    def _rpd_sayaci_oku() -> int:
+        conn = psycopg2.connect(host="pgvector", port=5432, dbname="articles_vectordb",
+                                user="rag_user", password="rag_password")
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS gemini_kota_kullanim (
+                kota_gunu TEXT PRIMARY KEY,
+                istek_sayisi INT NOT NULL DEFAULT 0
+            )
+        """)
+        conn.commit()
+        cur.execute("SELECT istek_sayisi FROM gemini_kota_kullanim WHERE kota_gunu = %s",
+                    (_kota_gunu(),))
+        satir = cur.fetchone()
+        cur.close(); conn.close()
+        return satir[0] if satir else 0
+
+    def _rpd_sayaci_arttir(miktar: int):
+        conn = psycopg2.connect(host="pgvector", port=5432, dbname="articles_vectordb",
+                                user="rag_user", password="rag_password")
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO gemini_kota_kullanim (kota_gunu, istek_sayisi)
+            VALUES (%s, %s)
+            ON CONFLICT (kota_gunu) DO UPDATE
+            SET istek_sayisi = gemini_kota_kullanim.istek_sayisi + EXCLUDED.istek_sayisi
+        """, (_kota_gunu(), miktar))
+        conn.commit(); cur.close(); conn.close()
+
+    _gunluk_istek_sayaci = _rpd_sayaci_oku()
+    print(f"\nBugünkü ({_kota_gunu()}) RPD kullanımı: "
+          f"{_gunluk_istek_sayaci}/{RPD_GUVENLI_SINIR} (gerçek limit 1000)")
+
+    
     _token_sayim_client = genai.Client(api_key=GEMINI_API_KEY)
 
     def token_tahmini(metin: str) -> int:
@@ -283,6 +322,18 @@ def embed_ve_kaydet():
             return sonuc.total_tokens
         except Exception:
             return max(1, len(metin) // 4)  # nadir hata durumunda kaba tahmine düş
+        
+    _token_cache = {}
+
+    def token_cacheli(node) -> int:
+        """
+        Aynı node'un token sayısı 3 ayrı yerde hesaplanıyordu (alt gruplama +
+        loglama + işleme) - her biri ayrı count_tokens HTTP çağrısı demekti
+        (40 chunk = 120 çağrı). Cache ile 1'e indiriyoruz.
+        """
+        if node.node_id not in _token_cache:
+            _token_cache[node.node_id] = token_tahmini(node.text)
+        return _token_cache[node.node_id]
 
     def _pencere_temizle():
         """Son 60 saniyeden eski kayıtları at - kayan pencerenin dışında kalanlar."""
@@ -315,24 +366,37 @@ def embed_ve_kaydet():
     def rpd_asildi_mi() -> bool:
         return _gunluk_istek_sayaci >= RPD_GUVENLI_SINIR
 
-    def index_e_yaz_retry_ile(nodes, max_deneme: int = 3) -> bool:
+    def index_e_yaz_retry_ile(nodes, max_deneme: int = 3):
+        """True | False | 'RPD_TUKENDI' döner."""
         nonlocal _gunluk_istek_sayaci
         for deneme in range(1, max_deneme + 1):
             try:
                 VectorStoreIndex(nodes=nodes, storage_context=storage_context)
-                gercek_cagri_tahmini = math.ceil(len(nodes) / 20)
-                _gunluk_istek_sayaci += gercek_cagri_tahmini
+                _gunluk_istek_sayaci += len(nodes)
+                _rpd_sayaci_arttir(len(nodes))
                 return True
             except Exception as e:
                 hata_metni = str(e)
                 if "429" in hata_metni or "RESOURCE_EXHAUSTED" in hata_metni:
-                    bekleme = 30 * deneme
-                    # Gemini'nin 429 mesajı hangi limite (RPM/TPM/RPD) takıldığımızı
-                    # genelde açıkça belirtir - bunu kırpıp gösteriyoruz, kör bir
-                    # "429 aldık" yerine "neden aldık" bilgisi veriyor.
-                    kisa_sebep = hata_metni[:300].replace("\n", " ")
-                    print(f"    429 (deneme {deneme}/{max_deneme}), {bekleme}sn bekleniyor... "
-                          f"Sebep: {kisa_sebep}")
+                    kisa_sebep = hata_metni[:400].replace("\n", " ")
+
+                    # RPD (günlük) kotası tükendiyse beklemek işe yaramaz -
+                    # gece yarısı Pasifik'te (08:00 UTC) sıfırlanır.
+                    if "PerDay" in hata_metni or "RequestsPerDay" in hata_metni:
+                        print(f"    429 GÜNLÜK KOTA TÜKENMİŞ (RPD). Google'ın kotası "
+                              f"gece yarısı Pasifik'te (08:00 UTC) sıfırlanır - beklemek "
+                              f"işe yaramaz. TÜM İŞ durduruluyor. Sebep: {kisa_sebep}")
+                        return "RPD_TUKENDI"
+
+                    # RPM/TPM tipi geçici hata - Gemini'nin önerdiği süreyi kullan
+                    onerilen_bekleme = None
+                    eslesme = re.search(r"retry in (\d+\.?\d*)s", hata_metni)
+                    if eslesme:
+                        onerilen_bekleme = float(eslesme.group(1)) + 2
+                    bekleme = onerilen_bekleme if onerilen_bekleme else 30 * deneme
+
+                    print(f"    429 (deneme {deneme}/{max_deneme}), {bekleme:.0f}sn "
+                          f"bekleniyor... Sebep: {kisa_sebep}")
                     time.sleep(bekleme)
                 else:
                     print(f"    Beklenmeyen hata: {hata_metni[:300]}")
@@ -340,6 +404,7 @@ def embed_ve_kaydet():
         print(f"    {max_deneme} denemeden sonra vazgeçildi, bir sonraki DAG çalışmasında tekrar denenecek.")
         return False
 
+    
     def grup_isle(makale_listesi, grup_boyutu, etiket=""):
         toplam_makale = len(makale_listesi)
         for i in range(0, toplam_makale, grup_boyutu):
@@ -380,7 +445,7 @@ def embed_ve_kaydet():
             mevcut_alt_grup = []
             mevcut_alt_grup_token = 0
             for node in tum_node_lar:
-                node_token = token_tahmini(node.text)
+                node_token = token_cacheli(node)
                 if mevcut_alt_grup and (mevcut_alt_grup_token + node_token > TPM_GUVENLI_SINIR):
                     # Bu chunk eklenirse sınır aşılacaktı - sepeti burada kapat.
                     alt_gruplar.append(mevcut_alt_grup)
@@ -399,7 +464,7 @@ def embed_ve_kaydet():
                 # token hacmi - aynı chunk sayısı farklı makalelerde farklı
                 # sayıda alt gruba bölünebilir (metnin karakter yoğunluğuna bağlı).
                 for alt_i, alt_grup in enumerate(alt_gruplar, start=1):
-                    alt_grup_token = sum(token_tahmini(n.text) for n in alt_grup)
+                    alt_grup_token = sum(token_cacheli(n) for n in alt_grup)
                     print(f"      -> Alt grup {alt_i}: {len(alt_grup)} chunk, "
                           f"~{alt_grup_token} token (sınır {TPM_GUVENLI_SINIR}'e "
                           f"{'yakın, bir sonraki chunk sığmadı' if alt_i < len(alt_gruplar) else 'kadar son parça'})")
@@ -411,10 +476,12 @@ def embed_ve_kaydet():
                     print(f"    RPD sınırına ulaşıldı, {kalan_chunk} chunk ERTESİ GÜNE bırakılıyor.")
                     break
 
-                alt_grup_token = sum(token_tahmini(n.text) for n in alt_grup)
+                alt_grup_token = sum(token_cacheli(n) for n in alt_grup)
                 tpm_bekle_gerekirse(alt_grup_token)
 
                 basarili = index_e_yaz_retry_ile(alt_grup)
+                if basarili == "RPD_TUKENDI":
+                    return  # tüm grup_isle'ı durdur, kalanı yarına bırak
                 if basarili:
                     _istek_kaydet(alt_grup_token)
                     toplam_basarili_chunk += len(alt_grup)
@@ -425,7 +492,8 @@ def embed_ve_kaydet():
                     tahmini_api_cagrisi = math.ceil(len(alt_grup) / 20)
                     print(f"    ✓ [{etiket}] Alt grup {alt_i}/{len(alt_gruplar)}: "
                           f"{len(alt_grup)} chunk, {alt_grup_token} token (gerçek), "
-                          f"~{tahmini_api_cagrisi} API çağrısı (TAHMİNİ) ile YAZILDI.")
+                          f"~{tahmini_api_cagrisi} API çağrısı (TAHMİNİ) ile YAZILDI. "
+                          f"[RPD: {_gunluk_istek_sayaci}/{RPD_GUVENLI_SINIR}]")
                 else:
                     kalan_bu_alt_grup = len(alt_grup)
                     kalan_sonraki = sum(len(g) for g in alt_gruplar[alt_i:])

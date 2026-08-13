@@ -6,6 +6,8 @@
 
 ![alt text](image-5.png)
 
+chunksize 2048 yapıldı max chunk 50
+
 Anlaşılan senin gözlemin çok değerli bir veri noktası: 25.000 tavanda 429 aldık, 15.000 tavanda hiç almadık. Bu, karakter//4 tahminimizin gerçek token sayısını sistematik olarak düşük gösterdiğinin doğrudan kanıtı — yani sorun sadece "pay yetersiz" değil, tahmin yönteminin kendisi yanlış. Bunu düzeltmenin en doğru yolu, senin de hatırlattığın gibi, gerçek Gemini token sayımına geçmek. Önce bunun mümkün olup olmadığını, maliyetini araştırayım.
 
 Keşfetti ücretsiz token sayma API'sini ve optimizasyon stratejisini formüle etti
