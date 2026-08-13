@@ -175,13 +175,21 @@ spark.conf.set("spark.sql.legacy.timeParserPolicy", "LEGACY")
 
 # COMMAND ----------
 
-from pyspark.sql.functions import to_timestamp, regexp_replace
+from pyspark.sql.functions import regexp_replace, coalesce, col, expr
 
 df_clean = spark.table("workspace.default.raw_articles")
 
+# İKİ FORMAT DA DENENİYOR (02_fetch_arxiv.py ile AYNI mantık): RSS "EEE, dd MMM
+# yyyy HH:mm:ss Z" formatını, arXiv ise ISO 8601 "yyyy-MM-dd'T'HH:mm:ss'Z'"
+# kullanıyor. Bu hücre TÜM raw_articles tablosunu işlediği için (WHERE koşulu
+# yok) artık her iki source_type'ı da tanımak zorunda. try_to_timestamp,
+# to_timestamp'in aksine format uymazsa hata fırlatmak yerine NULL döner.
 df_clean = df_clean.withColumn(
     "published_ts",
-    to_timestamp(df_clean["published"], "EEE, dd MMM yyyy HH:mm:ss Z")
+    coalesce(
+        expr("try_to_timestamp(published, 'EEE, dd MMM yyyy HH:mm:ss Z')"),
+        expr("try_to_timestamp(published, \"yyyy-MM-dd'T'HH:mm:ss'Z'\")"),
+    )
 )
 
 df_clean = df_clean.withColumn(
