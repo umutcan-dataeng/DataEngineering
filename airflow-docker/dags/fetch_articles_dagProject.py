@@ -53,6 +53,7 @@ def embed_ve_kaydet():
     from airflow.sdk import Variable
     from llama_index.core import Document, VectorStoreIndex, StorageContext
     from llama_index.core.node_parser import SentenceSplitter
+    from llama_index.core.schema import TextNode
     from llama_index.vector_stores.postgres import PGVectorStore
     from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
     from llama_index.llms.google_genai import GoogleGenAI
@@ -60,38 +61,17 @@ def embed_ve_kaydet():
     from llama_index.core import Settings
     import time
     import psycopg2
-    
-    GEMINI_API_KEY = Variable.get("gemini_api_key")
-    DATABRICKS_TOKEN = Variable.get("databricks_token")
 
-    # --- Gemini modellerini LlamaIndex'e tanıt ---
-    EMBED_MODEL_VERSION = "gemini-embedding-001"  # A1: metadata'ya da yazılacak
+    DATABRICKS_TOKEN = Variable.get("databricks_token")
+    GEMINI_API_KEY = Variable.get("gemini_api_key")
+    EMBED_MODEL_VERSION = "gemini-embedding-001"
 
     Settings.embed_model = GoogleGenAIEmbedding(
         model_name=EMBED_MODEL_VERSION,
         api_key=GEMINI_API_KEY,
-        embed_batch_size=20,  # RPM (100/dk) tüketimini azaltır, TPM'i değiştirmez
+        embed_batch_size=20,  # RPM (100/dk) tüketimini azaltır, TPM'i DEĞİŞTİRMEZ
     )
-    Settings.llm = GoogleGenAI(
-        model="gemini-flash-latest",
-        api_key=GEMINI_API_KEY,
-    )
-     # --- YENİ: chunk'lara sıra numarası ekleyen transform adımı ---
-    class ChunkSirasiEkle(TransformComponent):
-        def __call__(self, nodes, **kwargs):
-            toplamlar = defaultdict(int)
-            for node in nodes:
-                toplamlar[node.ref_doc_id] += 1
 
-            sayaclar = defaultdict(int)
-            for node in nodes:
-                ref_id = node.ref_doc_id
-                node.metadata["chunk_index"] = sayaclar[ref_id]
-                node.metadata["toplam_chunk"] = toplamlar[ref_id]
-                sayaclar[ref_id] += 1
-            return nodes
-
-    # --- Databricks'ten tam metinli makaleleri çek ---
     connection = sql.connect(
         server_hostname="dbc-d003f1d7-ca08.cloud.databricks.com",
         http_path="/sql/1.0/warehouses/e0cdc8d66e7fab12",
@@ -108,52 +88,50 @@ def embed_ve_kaydet():
     cursor.close()
     connection.close()
 
-    print(f"{len(makaleler)} makale bulundu.")
+    print(f"{len(makaleler)} makale raw_articles'dan okundu.")
 
-    # --- pgvector'da zaten embed edilmiş (link, content_hash) çiftlerini kontrol et ---
-    # content_hash farkında kontrol: sadece "link daha önce görüldü mü" değil,
-    # "bu link ŞU ANKİ içerikle (hash) mi embed edildi" sorusuna bakıyoruz.
-    # Böylece bir makale abstract_only -> full_paper geçişi yaptığında (B2/B3),
-    # ya da RSS makalesi yeniden çekilip içeriği güncellendiğinde (content_hash
-    # değişir), eski (bayat) embedding'ler silinip yeni içerikle yeniden
-    # embed edilir - "link zaten var" diye sessizce atlanmaz.
+    # --- content_hash + chunk-tamlık farkında dedup kontrolü ---
+    # "link zaten var mı" değil, "link ŞU ANKİ içerikle VE TAM olarak mı
+    # embed edildi" sorusuna bakıyoruz. Bir makale kısmi (429 ile yarıda
+    # kesilmiş) kalmışsa, TAMAMLANMIŞ sayılmaz - eski kalıntı silinip
+    # baştan tam olarak yeniden denenir.
     pg_conn = psycopg2.connect(
-        host="pgvector",
-        port=5432,
-        dbname="articles_vectordb",
-        user="rag_user",
-        password="rag_password",
+        host="pgvector", port=5432, dbname="articles_vectordb",
+        user="rag_user", password="rag_password",
     )
     pg_cursor = pg_conn.cursor()
     pg_cursor.execute("""
-        SELECT DISTINCT metadata_->>'ref_doc_id', metadata_->>'content_hash'
+        SELECT metadata_->>'ref_doc_id', metadata_->>'content_hash',
+               COUNT(*) as gercek_chunk, MAX((metadata_->>'toplam_chunk')::int) as beklenen_chunk
         FROM data_article_embeddings
+        WHERE metadata_->>'ref_doc_id' IS NOT NULL
+        GROUP BY metadata_->>'ref_doc_id', metadata_->>'content_hash'
     """)
-    islenmis_hash_haritasi = {row[0]: row[1] for row in pg_cursor.fetchall() if row[0]}
+    islenmis_hash_haritasi = {}
+    for link, hash_, gercek, beklenen in pg_cursor.fetchall():
+        if beklenen is not None and gercek == beklenen:
+            islenmis_hash_haritasi[link] = hash_
     pg_cursor.close()
     pg_conn.close()
 
-    print(f"{len(islenmis_hash_haritasi)} makale (link, hash) daha önce embed edilmiş.")
+    print(f"{len(islenmis_hash_haritasi)} makale TAM ve GÜNCEL olarak embed edilmiş.")
 
-    # --- Sadece YENİ veya İÇERİĞİ DEĞİŞMİŞ makaleleri filtrele ---
     yeni_makaleler = []
-    guncellenecek_linkler = []  # içeriği değişmiş, eski embedding'i silinecek
+    guncellenecek_linkler = []
 
     for m in makaleler:
         link = m[0]
-        # makaleler tuple sırası: link, title, domain, source, published_ts,
-        # full_text, source_type, doc_type, extra - full_text index 5
-        guncel_hash = icerik_hash_hesapla(m[5])
-
+        guncel_hash = icerik_hash_hesapla(m[5])  # full_text index 5
         eski_hash = islenmis_hash_haritasi.get(link)
         if eski_hash is None:
-            yeni_makaleler.append(m)  # hiç embed edilmemiş
+            yeni_makaleler.append(m)
+            guncellenecek_linkler.append(link)  # kısmi kalıntı varsa temizle
         elif eski_hash != guncel_hash:
-            yeni_makaleler.append(m)  # içerik değişmiş, yeniden embed edilecek
+            yeni_makaleler.append(m)
             guncellenecek_linkler.append(link)
 
     print(f"{len(yeni_makaleler)} makale işlenecek "
-          f"({len(guncellenecek_linkler)} tanesi içerik güncellemesi).")
+          f"({len(guncellenecek_linkler)} tanesi yeni/güncelleme/kısmi-tamamlama).")
 
     if guncellenecek_linkler:
         pg_conn = psycopg2.connect(
@@ -169,44 +147,31 @@ def embed_ve_kaydet():
         pg_conn.commit()
         pg_cursor.close()
         pg_conn.close()
-        print(f"  {silinen} eski (bayat) chunk silindi.")
+        print(f"  {silinen} eski/kısmi chunk silindi.")
 
     if not yeni_makaleler:
         print("İşlenecek yeni makale yok, çıkılıyor.")
         return
 
     vector_store = PGVectorStore.from_params(
-        host="pgvector",
-        port=5432,
-        database="articles_vectordb",
-        user="rag_user",
-        password="rag_password",
-        table_name="article_embeddings",
-        embed_dim=3072,
+        host="pgvector", port=5432, database="articles_vectordb",
+        user="rag_user", password="rag_password",
+        table_name="article_embeddings", embed_dim=3072,
     )
     storage_context = StorageContext.from_defaults(vector_store=vector_store)
 
     # --- B3: doc_type'a göre chunking policy ---
-    # Araştırma bulgusu (Vecta Şub 2026, 50 akademik makale kıyaslaması):
-    # 512-token recursive bölme %69 doğrulukla en iyi sonucu verdi, daha büyük
-    # pencereler ("context cliff" ~2500 token'da kalite düşüyor) daha kötü
-    # performans gösterdi. Bu yüzden full_paper için chunk_size'ı BÜYÜTMÜYORUZ,
-    # news ile aynı ayarı kullanıyoruz - fark chunk sayısında değil, referans/
-    # bibliyografya bölümünün embed öncesi kesilmiş olmasında (03_arxiv_pdf_parse.py,
-    # referanslari_kes fonksiyonu).
+    # news ve full_paper AYNI splitter'ı kullanır (araştırma: 512-1024 token
+    # civarı, daha büyük pencere değil - "context cliff" ~2500 token'da
+    # kaliteyi düşürüyor). Fark chunk boyutunda değil, referans/bibliyografya
+    # bölümünün embed öncesi kesilmiş olmasında (03_arxiv_pdf_parse.py).
     splitter = SentenceSplitter(chunk_size=1024, chunk_overlap=200)
-    MAKALE_BASINA_MAX_CHUNK = 40  # RPD/top-k koruması için son güvenlik ağı
+    MAKALE_BASINA_MAX_CHUNK = 40
 
     def belge_tipine_gore_chunkla(document) -> list:
         doc_type = document.metadata.get("doc_type", "news")
-
         if doc_type == "abstract_only":
-            # Abstract zaten kısa (~1500-2500 karakter) - bölmek anlamsız
-            # parçalara yol açar, tek chunk olarak bırakılır.
-            from llama_index.core.schema import TextNode
             return [TextNode(text=document.text, metadata=document.metadata)]
-
-        # news ve full_paper AYNI splitter'ı kullanıyor (yukarıdaki not).
         nodes = splitter.get_nodes_from_documents([document])
         if len(nodes) > MAKALE_BASINA_MAX_CHUNK:
             print(f"    '{document.metadata.get('title', '')[:40]}...' -> "
@@ -216,16 +181,23 @@ def embed_ve_kaydet():
 
     # --- TPM (dakikalık token) bütçe takibi ---
     # Gemini Embedding 1: RPM 100, TPM 30.000, RPD 1.000. embed_batch_size
-    # RPM'i korur ama TPM'i DEĞİŞTİRMEZ (araştırma: "batching TPM'i düşürmez,
-    # sadece istek sayısını azaltır"). Bu yüzden gönderdiğimiz tahmini token
-    # miktarını kendimiz takip edip, güvenli sınıra (%80 = 24.000) yaklaşınca
-    # dakikalık pencerenin sıfırlanmasını bekliyoruz.
+    # RPM'i korur ama TPM'i DEĞİŞTİRMEZ. Gönderdiğimiz tahmini token miktarını
+    # kendimiz takip edip, güvenli sınıra (%80=24.000) yaklaşınca dakikalık
+    # pencerenin sıfırlanmasını bekliyoruz.
     TPM_GUVENLI_SINIR = 24000
     _pencere_baslangic = time.time()
     _pencere_token_sayaci = 0
 
+    # --- RPD (günlük istek) bütçe takibi ---
+    # Büyük birikme (örn. bir gün atlanıp ertesi gün 300+ makale) RPD'yi
+    # (1000) aşabilir. Sınıra yaklaşınca İŞİ DURDURUYORUZ (hata değil,
+    # bilinçli erteleme) - kalan makaleler idempotency sayesinde ERTESİ GÜN
+    # otomatik devam eder.
+    RPD_GUVENLI_SINIR = 800
+    _gunluk_istek_sayaci = 0
+
     def token_tahmini(metin: str) -> int:
-        return max(1, len(metin) // 4)  # kaba tahmin: ~4 karakter = 1 token
+        return max(1, len(metin) // 4)
 
     def tpm_bekle_gerekirse(eklenecek_token: int):
         nonlocal _pencere_baslangic, _pencere_token_sayaci
@@ -241,10 +213,15 @@ def embed_ve_kaydet():
             _pencere_baslangic = time.time()
             _pencere_token_sayaci = 0
 
-    def index_e_yaz_retry_ile(nodes, max_deneme: int = 3):
+    def rpd_asildi_mi() -> bool:
+        return _gunluk_istek_sayaci >= RPD_GUVENLI_SINIR
+
+    def index_e_yaz_retry_ile(nodes, max_deneme: int = 3) -> bool:
+        nonlocal _gunluk_istek_sayaci
         for deneme in range(1, max_deneme + 1):
             try:
                 VectorStoreIndex(nodes=nodes, storage_context=storage_context)
+                _gunluk_istek_sayaci += len(nodes)  # kötümser sayım, güvenlik payı
                 return True
             except Exception as e:
                 if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
@@ -257,16 +234,15 @@ def embed_ve_kaydet():
         print(f"    {max_deneme} denemeden sonra vazgeçildi, bir sonraki DAG çalışmasında tekrar denenecek.")
         return False
 
-    # --- B3 + TPM koruması: doc_type'a göre GRUP BOYUTU da değişiyor ---
-    # full_paper tek başına ~40 chunk x ~1024 token = ~41K token'a çıkabilir,
-    # TPM sınırının (30K) üstünde - bu yüzden full_paper TEK TEK işlenir.
-    # news/abstract_only küçük (~2-5 chunk), 5'li grup halinde işlenmeye devam eder.
-    full_paper_makaleler = [m for m in yeni_makaleler if m[7] == "full_paper"]  # index 7 = doc_type
-    diger_makaleler = [m for m in yeni_makaleler if m[7] != "full_paper"]
-
     def grup_isle(makale_listesi, grup_boyutu):
         nonlocal _pencere_token_sayaci
         for i in range(0, len(makale_listesi), grup_boyutu):
+            if rpd_asildi_mi():
+                kalan = len(makale_listesi) - i
+                print(f"  RPD güvenli sınırına ({RPD_GUVENLI_SINIR}) ulaşıldı, "
+                      f"{kalan} makale ERTESİ GÜNE bırakılıyor.")
+                return
+
             grup = makale_listesi[i:i+grup_boyutu]
             documents = []
             for (link, title, domain, source, published_ts, full_text,
@@ -274,13 +250,9 @@ def embed_ve_kaydet():
                 documents.append(Document(
                     text=full_text,
                     metadata={
-                        "link": link,
-                        "title": title,
-                        "domain": domain,
-                        "source": source,
-                        "published_at": str(published_ts),
-                        "source_type": source_type,
-                        "doc_type": doc_type,
+                        "link": link, "title": title, "domain": domain,
+                        "source": source, "published_at": str(published_ts),
+                        "source_type": source_type, "doc_type": doc_type,
                         "extra": extra,
                         "content_hash": icerik_hash_hesapla(full_text),
                         "embed_model_version": EMBED_MODEL_VERSION,
@@ -293,15 +265,53 @@ def embed_ve_kaydet():
                 tum_node_lar.extend(belge_tipine_gore_chunkla(doc))
             tum_node_lar = ChunkSirasiEkle()(tum_node_lar)
 
-            tahmini_toplam_token = sum(token_tahmini(n.text) for n in tum_node_lar)
-            tpm_bekle_gerekirse(tahmini_toplam_token)
+            # --- Chunk'ları TPM-GÜVENLİ alt parçalara böl ---
+            # Tek bir makale (özellikle full_paper) TPM sınırını tek başına
+            # aşabilir. Alt gruplama SADECE hangi HTTP isteğiyle gönderildiğini
+            # değiştirir - chunk metinleri (dolayısıyla embedding vektörleri)
+            # tamamen aynı kalır, bilgi/context kaybı YOKTUR (embedding API'leri
+            # her metni bağımsız kodlar, batch içi çapraz etkileşim olmaz).
+            alt_gruplar = []
+            mevcut_alt_grup = []
+            mevcut_alt_grup_token = 0
+            for node in tum_node_lar:
+                node_token = token_tahmini(node.text)
+                if mevcut_alt_grup and (mevcut_alt_grup_token + node_token > TPM_GUVENLI_SINIR):
+                    alt_gruplar.append(mevcut_alt_grup)
+                    mevcut_alt_grup = []
+                    mevcut_alt_grup_token = 0
+                mevcut_alt_grup.append(node)
+                mevcut_alt_grup_token += node_token
+            if mevcut_alt_grup:
+                alt_gruplar.append(mevcut_alt_grup)
 
-            basarili = index_e_yaz_retry_ile(tum_node_lar)
-            if basarili:
-                _pencere_token_sayaci += tahmini_toplam_token
-                print(f"  İşlendi: {len(grup)} makale, {len(tum_node_lar)} chunk, "
-                      f"~{tahmini_toplam_token} token.")
-            time.sleep(5)
+            toplam_basarili_chunk = 0
+            for alt_i, alt_grup in enumerate(alt_gruplar, start=1):
+                if rpd_asildi_mi():
+                    print(f"    RPD sınırına ulaşıldı, bu makalenin kalan chunk'ları ertesi güne bırakılıyor.")
+                    break
+
+                alt_grup_token = sum(token_tahmini(n.text) for n in alt_grup)
+                tpm_bekle_gerekirse(alt_grup_token)
+
+                basarili = index_e_yaz_retry_ile(alt_grup)
+                if basarili:
+                    _pencere_token_sayaci += alt_grup_token
+                    toplam_basarili_chunk += len(alt_grup)
+                    if len(alt_gruplar) > 1:
+                        print(f"    Alt grup {alt_i}/{len(alt_gruplar)}: "
+                              f"{len(alt_grup)} chunk, ~{alt_grup_token} token yazıldı.")
+                time.sleep(5)
+
+            if toplam_basarili_chunk > 0:
+                print(f"  İşlendi: {len(grup)} makale, {toplam_basarili_chunk}/{len(tum_node_lar)} chunk yazıldı.")
+            else:
+                print(f"  BAŞARISIZ: {len(grup)} makale, hiç chunk yazılamadı (bir sonraki çalıştırmada tekrar denenecek).")
+
+    # full_paper TEK TEK işlenir (tek başına TPM'e yaklaşabildiği için),
+    # news/abstract_only 5'li grup halinde (küçük, TPM riski düşük).
+    full_paper_makaleler = [m for m in yeni_makaleler if m[7] == "full_paper"]
+    diger_makaleler = [m for m in yeni_makaleler if m[7] != "full_paper"]
 
     print(f"full_paper: {len(full_paper_makaleler)} makale (tek tek işlenecek)")
     grup_isle(full_paper_makaleler, grup_boyutu=1)
