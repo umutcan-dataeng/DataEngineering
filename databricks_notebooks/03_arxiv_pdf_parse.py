@@ -23,6 +23,28 @@ import pdfplumber
 
 # COMMAND ----------
 
+import re
+
+def referanslari_kes(tam_metin: str) -> str:
+    """
+    'References' / 'Bibliography' başlığından sonrasını atar. Bu bölüm
+    (yazar/dergi/DOI listesi) retrieval için düşük bilgi değeri taşır ama
+    chunk sayısını (dolayısıyla embed maliyetini) önemli ölçüde şişirir.
+    Kayıpsız bir azaltma - atılan kısım zaten "bilgi" değil "kaynakça".
+
+    NOT: content_hash bu KESILMIŞ metin üzerinden hesaplanacak (raw_articles'a
+    yazılan full_text zaten temizlenmiş halidir) - böylece hash, gerçekte
+    embed edilecek içeriği temsil eder.
+    """
+    desen = re.compile(r'\n\s*(references|bibliography)\s*\n', re.IGNORECASE)
+    eslesme = desen.search(tam_metin)
+    if eslesme:
+        return tam_metin[:eslesme.start()].strip()
+    return tam_metin
+
+
+# COMMAND ----------
+
 def arxiv_pdf_metnini_cek(pdf_url: str, timeout: int = 30) -> str | None:
     """
     arXiv PDF'ini indirip pdfplumber ile düz metne çevirir. Koordinat bazlı
@@ -40,6 +62,7 @@ def arxiv_pdf_metnini_cek(pdf_url: str, timeout: int = 30) -> str | None:
         with pdfplumber.open(io.BytesIO(response.content)) as pdf:
             sayfalar = [sayfa.extract_text(x_tolerance=1) or "" for sayfa in pdf.pages]
         tam_metin = "\n".join(sayfalar).strip()
+        tam_metin = referanslari_kes(tam_metin)
 
         return tam_metin if tam_metin else None
     except Exception as e:

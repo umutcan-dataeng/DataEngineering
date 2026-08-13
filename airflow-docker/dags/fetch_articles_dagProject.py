@@ -110,7 +110,13 @@ def embed_ve_kaydet():
 
     print(f"{len(makaleler)} makale bulundu.")
 
-     # --- YENİ: pgvector'da zaten işlenmiş linkleri kontrol et ---
+    # --- pgvector'da zaten embed edilmiş (link, content_hash) çiftlerini kontrol et ---
+    # content_hash farkında kontrol: sadece "link daha önce görüldü mü" değil,
+    # "bu link ŞU ANKİ içerikle (hash) mi embed edildi" sorusuna bakıyoruz.
+    # Böylece bir makale abstract_only -> full_paper geçişi yaptığında (B2/B3),
+    # ya da RSS makalesi yeniden çekilip içeriği güncellendiğinde (content_hash
+    # değişir), eski (bayat) embedding'ler silinip yeni içerikle yeniden
+    # embed edilir - "link zaten var" diye sessizce atlanmaz.
     pg_conn = psycopg2.connect(
         host="pgvector",
         port=5432,
@@ -119,16 +125,51 @@ def embed_ve_kaydet():
         password="rag_password",
     )
     pg_cursor = pg_conn.cursor()
-    pg_cursor.execute("SELECT DISTINCT metadata_->>'ref_doc_id' FROM data_article_embeddings")
-    islenmis_linkler = set(row[0] for row in pg_cursor.fetchall())
+    pg_cursor.execute("""
+        SELECT DISTINCT metadata_->>'ref_doc_id', metadata_->>'content_hash'
+        FROM data_article_embeddings
+    """)
+    islenmis_hash_haritasi = {row[0]: row[1] for row in pg_cursor.fetchall() if row[0]}
     pg_cursor.close()
     pg_conn.close()
 
-    print(f"{len(islenmis_linkler)} makale zaten işlenmiş.")
+    print(f"{len(islenmis_hash_haritasi)} makale (link, hash) daha önce embed edilmiş.")
 
-    # --- Sadece YENİ makaleleri filtrele ---
-    yeni_makaleler = [m for m in makaleler if m[0] not in islenmis_linkler]
-    print(f"{len(yeni_makaleler)} yeni makale işlenecek.")
+    # --- Sadece YENİ veya İÇERİĞİ DEĞİŞMİŞ makaleleri filtrele ---
+    yeni_makaleler = []
+    guncellenecek_linkler = []  # içeriği değişmiş, eski embedding'i silinecek
+
+    for m in makaleler:
+        link = m[0]
+        # makaleler tuple sırası: link, title, domain, source, published_ts,
+        # full_text, source_type, doc_type, extra - full_text index 5
+        guncel_hash = icerik_hash_hesapla(m[5])
+
+        eski_hash = islenmis_hash_haritasi.get(link)
+        if eski_hash is None:
+            yeni_makaleler.append(m)  # hiç embed edilmemiş
+        elif eski_hash != guncel_hash:
+            yeni_makaleler.append(m)  # içerik değişmiş, yeniden embed edilecek
+            guncellenecek_linkler.append(link)
+
+    print(f"{len(yeni_makaleler)} makale işlenecek "
+          f"({len(guncellenecek_linkler)} tanesi içerik güncellemesi).")
+
+    if guncellenecek_linkler:
+        pg_conn = psycopg2.connect(
+            host="pgvector", port=5432, dbname="articles_vectordb",
+            user="rag_user", password="rag_password",
+        )
+        pg_cursor = pg_conn.cursor()
+        pg_cursor.execute(
+            "DELETE FROM data_article_embeddings WHERE metadata_->>'ref_doc_id' = ANY(%s)",
+            (guncellenecek_linkler,),
+        )
+        silinen = pg_cursor.rowcount
+        pg_conn.commit()
+        pg_cursor.close()
+        pg_conn.close()
+        print(f"  {silinen} eski (bayat) chunk silindi.")
 
     if not yeni_makaleler:
         print("İşlenecek yeni makale yok, çıkılıyor.")
@@ -144,7 +185,34 @@ def embed_ve_kaydet():
         embed_dim=3072,
     )
     storage_context = StorageContext.from_defaults(vector_store=vector_store)
+
+    # --- B3: doc_type'a göre chunking policy ---
+    # Araştırma bulgusu (Vecta Şub 2026, 50 akademik makale kıyaslaması):
+    # 512-token recursive bölme %69 doğrulukla en iyi sonucu verdi, daha büyük
+    # pencereler ("context cliff" ~2500 token'da kalite düşüyor) daha kötü
+    # performans gösterdi. Bu yüzden full_paper için chunk_size'ı BÜYÜTMÜYORUZ,
+    # news ile aynı ayarı kullanıyoruz - fark chunk sayısında değil, referans/
+    # bibliyografya bölümünün embed öncesi kesilmiş olmasında (03_arxiv_pdf_parse.py,
+    # referanslari_kes fonksiyonu).
     splitter = SentenceSplitter(chunk_size=1024, chunk_overlap=200)
+    MAKALE_BASINA_MAX_CHUNK = 40  # RPD/top-k koruması için son güvenlik ağı
+
+    def belge_tipine_gore_chunkla(document) -> list:
+        doc_type = document.metadata.get("doc_type", "news")
+
+        if doc_type == "abstract_only":
+            # Abstract zaten kısa (~1500-2500 karakter) - bölmek anlamsız
+            # parçalara yol açar, tek chunk olarak bırakılır.
+            from llama_index.core.schema import TextNode
+            return [TextNode(text=document.text, metadata=document.metadata)]
+
+        # news ve full_paper AYNI splitter'ı kullanıyor (yukarıdaki not).
+        nodes = splitter.get_nodes_from_documents([document])
+        if len(nodes) > MAKALE_BASINA_MAX_CHUNK:
+            print(f"    '{document.metadata.get('title', '')[:40]}...' -> "
+                  f"{len(nodes)} chunk, {MAKALE_BASINA_MAX_CHUNK}'e kırpılıyor")
+            nodes = nodes[:MAKALE_BASINA_MAX_CHUNK]
+        return nodes
 
     grup_boyutu = 5
     for i in range(0, len(yeni_makaleler), grup_boyutu):
@@ -160,7 +228,6 @@ def embed_ve_kaydet():
                     "domain": domain,
                     "source": source,
                     "published_at": str(published_ts),
-                    # --- A1: canonical document model alanları ---
                     "source_type": source_type,
                     "doc_type": doc_type,
                     "extra": extra,
@@ -170,12 +237,15 @@ def embed_ve_kaydet():
                 doc_id=link,
             ))
         try:
-            VectorStoreIndex.from_documents(
-                documents,
-                storage_context=storage_context,
-                transformations=[splitter, ChunkSirasiEkle()],   # ← sadece bu satır değişti
-            )
-            print(f"Grup {i//grup_boyutu + 1} işlendi ({len(grup)} makale).")
+            tum_node_lar = []
+            for doc in documents:
+                tum_node_lar.extend(belge_tipine_gore_chunkla(doc))
+
+            chunk_sirasi_ekleyici = ChunkSirasiEkle()
+            tum_node_lar = chunk_sirasi_ekleyici(tum_node_lar)
+
+            VectorStoreIndex(nodes=tum_node_lar, storage_context=storage_context)
+            print(f"Grup {i//grup_boyutu + 1} işlendi ({len(grup)} makale, {len(tum_node_lar)} chunk).")
         except Exception as e:
             print(f"Grup {i//grup_boyutu + 1} hata verdi: {e}")
         time.sleep(20)
