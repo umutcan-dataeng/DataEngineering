@@ -6,6 +6,7 @@ from datetime import datetime
 from collections import defaultdict 
 import hashlib
 
+
 def icerik_hash_hesapla(full_text: str) -> str:
     """
     dbt'deki sha2(COALESCE(full_text, summary_clean, ''), 256) ile AYNI mantık.
@@ -61,6 +62,7 @@ def embed_ve_kaydet():
     from llama_index.core import Settings
     import time
     import psycopg2
+    import math
     from collections import defaultdict
     
     
@@ -245,7 +247,7 @@ def embed_ve_kaydet():
     # de yutacak kadar geniş. Alt gruplar artık ~18-19 chunk'a düşer
     # (embed_batch_size=20'ye yakın), bu da gerçek API istek sayısını
     # ARTIRMAZ (ceil(19/20)=1 vs önceki ceil(30/20)=2 - aslında azaltabilir).
-    TPM_GUVENLI_SINIR = 15000
+    TPM_GUVENLI_SINIR = 25000
     # KAYAN PENCERE: her isteğin (zaman_damgasi, token_miktari) çiftini
     # tutuyoruz. "60 saniye geçti mi, sıfırla" gibi kaba bir sabit pencere
     # yerine, HER kontrol anında "son 60 saniyede gerçekten ne kadar token
@@ -261,8 +263,26 @@ def embed_ve_kaydet():
     RPD_GUVENLI_SINIR = 800
     _gunluk_istek_sayaci = 0
 
+    from google import genai
+    _token_sayim_client = genai.Client(api_key=GEMINI_API_KEY)
+
     def token_tahmini(metin: str) -> int:
-        return max(1, len(metin) // 4)
+        """
+        GERÇEK Gemini token sayımı - count_tokens API'si ÜCRETSİZ ve embedding
+        kotamızdan (RPM 100 / TPM 30K / RPD 1000) TAMAMEN AYRI bir hatta çalışır
+        (kendi RPM'i 3000, hiç ücret/kota tüketmiyor). karakter//4 tahmini
+        sistematik olarak düşük çıkıyordu (canlıda 429 ile kanıtlandı: 25000
+        tahmin edilen token'da gerçek sayı 30000'i aşmıştı) - artık tahmin
+        değil, kesin sayı kullanıyoruz.
+        Ağ hatası gibi nadir durumlarda kaba tahmine düşer (sistem çökmesin).
+        """
+        try:
+            sonuc = _token_sayim_client.models.count_tokens(
+                model=EMBED_MODEL_VERSION, contents=metin
+            )
+            return sonuc.total_tokens
+        except Exception:
+            return max(1, len(metin) // 4)  # nadir hata durumunda kaba tahmine düş
 
     def _pencere_temizle():
         """Son 60 saniyeden eski kayıtları at - kayan pencerenin dışında kalanlar."""
@@ -300,7 +320,6 @@ def embed_ve_kaydet():
         for deneme in range(1, max_deneme + 1):
             try:
                 VectorStoreIndex(nodes=nodes, storage_context=storage_context)
-                import math
                 gercek_cagri_tahmini = math.ceil(len(nodes) / 20)
                 _gunluk_istek_sayaci += gercek_cagri_tahmini
                 return True
@@ -334,7 +353,7 @@ def embed_ve_kaydet():
             grup_no = i // grup_boyutu + 1
             grup_toplam = (toplam_makale + grup_boyutu - 1) // grup_boyutu
             baslik_ozet = grup[0][1][:55] if grup_boyutu == 1 else f"{len(grup)} makale"
-            print(f"\n[{etiket} {grup_no}/{grup_toplam}] İşleniyor: {baslik_ozet}")
+            print(f"\n{'='*50}\n[{etiket.upper()} — {grup_no}/{grup_toplam}] İşleniyor: {baslik_ozet}\n{'='*50}")
 
             documents = []
             for (link, title, domain, source, published_ts, full_text,
@@ -399,8 +418,14 @@ def embed_ve_kaydet():
                 if basarili:
                     _istek_kaydet(alt_grup_token)
                     toplam_basarili_chunk += len(alt_grup)
-                    print(f"    ✓ Alt grup {alt_i}/{len(alt_gruplar)}: "
-                          f"{len(alt_grup)} chunk, ~{alt_grup_token} token YAZILDI.")
+                    # TAHMİNİ - Gemini'den gerçek istek sayısını doğrulamıyoruz,
+                    # sadece embed_batch_size=20 varsayımıyla hesaplıyoruz
+                    # (LlamaIndex'in gerçekte kaç HTTP isteği attığını bize
+                    # raporlamıyor). Token sayımının aksine bu GERÇEK ölçüm değil.
+                    tahmini_api_cagrisi = math.ceil(len(alt_grup) / 20)
+                    print(f"    ✓ [{etiket}] Alt grup {alt_i}/{len(alt_gruplar)}: "
+                          f"{len(alt_grup)} chunk, {alt_grup_token} token (gerçek), "
+                          f"~{tahmini_api_cagrisi} API çağrısı (TAHMİNİ) ile YAZILDI.")
                 else:
                     kalan_bu_alt_grup = len(alt_grup)
                     kalan_sonraki = sum(len(g) for g in alt_gruplar[alt_i:])

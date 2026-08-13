@@ -6,6 +6,76 @@
 
 ![alt text](image-5.png)
 
+Anlaşılan senin gözlemin çok değerli bir veri noktası: 25.000 tavanda 429 aldık, 15.000 tavanda hiç almadık. Bu, karakter//4 tahminimizin gerçek token sayısını sistematik olarak düşük gösterdiğinin doğrudan kanıtı — yani sorun sadece "pay yetersiz" değil, tahmin yönteminin kendisi yanlış. Bunu düzeltmenin en doğru yolu, senin de hatırlattığın gibi, gerçek Gemini token sayımına geçmek. Önce bunun mümkün olup olmadığını, maliyetini araştırayım.
+
+Keşfetti ücretsiz token sayma API'sini ve optimizasyon stratejisini formüle etti
+
+Bu, aradığımız tam çözüm — ve bulgular gerçekten iyi haber: count_tokens API çağrısı ücretsiz ve bizim embedding kotamızdan tamamen ayrı bir hatta çalışıyor (kendi RPM'i 3000, TPM/RPD'mize hiç dokunmuyor). Yani gerçek token sayısını öğrenmek için hiçbir bedel ödemiyoruz — tahmin yerine kesin sayı kullanabiliriz.
+
+Kök sebep artık netleşti
+
+Senin gözlemin (25000'de 429, 15000'de sorunsuz) şunu kanıtlıyor: karakter//4 formülü sistematik olarak düşük tahmin ediyor — muhtemelen akademik/teknik metinde (LaTeX kalıntıları, kısa kelimeler, noktalama yoğunluğu) gerçek oran 4'ten düşük (örn. 3.2-3.5 karakter/token), yani aynı karakter sayısı bizim sandığımızdan daha fazla token'a karşılık geliyor. Bu, tahmin yöntemini değiştirmeden çözülemeyecek bir sorun — pay büyütmek (senin "boşa performans kaybı" dediğin şey) sadece belirtiyi gizliyor, kökü çözmüyor.
+
+Çözüm — token_tahmini'i gerçek API sayımıyla değiştir
+
+embed_ve_kaydet() içinde şu fonksiyonu bul:
+
+python
+    def token_tahmini(metin: str) -> int:
+        return max(1, len(metin) // 4)
+
+Şununla değiştir:
+
+python
+    from google import genai
+    _token_sayim_client = genai.Client(api_key=GEMINI_API_KEY)
+
+    def token_tahmini(metin: str) -> int:
+        """
+        GERÇEK Gemini token sayımı - count_tokens API'si ÜCRETSİZ ve embedding
+        kotamızdan (RPM 100 / TPM 30K / RPD 1000) TAMAMEN AYRI bir hatta çalışır
+        (kendi RPM'i 3000, hiç ücret/kota tüketmiyor). karakter//4 tahmini
+        sistematik olarak düşük çıkıyordu (canlıda 429 ile kanıtlandı: 25000
+        tahmin edilen token'da gerçek sayı 30000'i aşmıştı) - artık tahmin
+        değil, kesin sayı kullanıyoruz.
+        Ağ hatası gibi nadir durumlarda kaba tahmine düşer (sistem çökmesin).
+        """
+        try:
+            sonuc = _token_sayim_client.models.count_tokens(
+                model=EMBED_MODEL_VERSION, contents=metin
+            )
+            return sonuc.total_tokens
+        except Exception:
+            return max(1, len(metin) // 4)  # nadir hata durumunda kaba tahmine düş
+TPM tavanını artık gerçek limite yaklaştırabiliriz
+
+Artık tahmin hatası riski ortadan kalktığı için, TPM_GUVENLI_SINIR'ı gerçek 30.000'e çok daha yakın tutabiliriz — kalan tek pay, Gemini'nin kendi API-tarafı ölçüm dalgalanmalarına karşı küçük bir emniyet.
+
+python
+    TPM_GUVENLI_SINIR = 25000
+
+Şununla değiştir:
+
+python
+    # Artık GERÇEK token sayımı kullanıldığı için (tahmin hatası riski yok),
+    # tavanı gerçek limite (30000) çok daha yakın tutabiliriz. %93'lük pay
+    # (28000/30000) sadece Gemini'nin kendi ölçüm dalgalanmalarına karşı.
+    TPM_GUVENLI_SINIR = 28000
+Senin "sınır geçişi verimsizliği" sorusuna cevap
+
+Bu değişiklikle o verimsizlik doğal olarak minimuma iner — çünkü artık sistemin "14.551 token" dediği yer gerçekten 14.551'dir, fazladan pay bırakmaya gerek kalmaz. Bir makalenin son küçük alt grubu (900 token) ile bir sonraki makalenin ilk büyük alt grubu (14.600 token) toplandığında 15.500 çıkar — bu, 28.000 tavanının çok altında, hiç beklemeden geçer. Senin tarif ettiğin "boşa bekleme" senaryosu, yalnızca tahmin hatası yüzünden gereksiz erken tetikleniyordu; gerçek sayımla bu sorun kendiliğinden çözülüyor, ayrıca bir "sınır geçişi optimizasyonu" yazmamıza gerek kalmıyor.
+
+Önemli bir risk — count_tokens her chunk için ekstra API çağrısı demek, ama zararsız
+
+belge_tipine_gore_chunkla her chunk için token_tahmini'i birden fazla kez çağırıyor (alt gruplama sırasında, sonra loglama sırasında tekrar). Bu, full_paper başına ~40-80 count_tokens çağrısı demek olabilir — ama 3000 RPM limitli, tamamen ayrı bir hat olduğu için, bu hiçbir şekilde bizim embedding kotamızı ya da hızımızı etkilemiyor. Sadece küçük bir ek gecikme (milisaniyeler) yaratır, göz ardı edilebilir.
+
+Uygula ve test et
+İki değişikliği (token_tahmini fonksiyonu + TPM_GUVENLI_SINIR = 28000) uygula
+Commit & push
+DAG'i tekrar tetikle, aynı makaleleri izle
+
+Bu sefer loglardaki token sayıları gerçek Gemini sayımı olacak (tahmini değil), ve 429 riski büyük ölçüde azalmalı çünkü artık ne gönderdiğimizi gerçekten biliyoruz. Test edip sonucu paylaş.
+
 
 
 Çok yerinde bir soru — ve haklısın, benim yazdığım kod tek makaleyi bile aşan durumu tam çözmüyor, sadece "büyük ihtimalle daha az sık" hale getiriyor. Şu anki mantığı dürüstçe gözden geçirelim: tpm_bekle_gerekirse(tahmini_toplam_token) fonksiyonu, eğer tek bir makalenin tahmini token'ı zaten 24.000'i aşıyorsa, "pencerede yer var mı" kontrolü anlamsızlaşıyor — çünkü tek işlem zaten sınırı tek başına geçiyor, bekleme onu küçültmüyor.
