@@ -70,7 +70,7 @@ def embed_ve_kaydet():
     Settings.embed_model = GoogleGenAIEmbedding(
         model_name=EMBED_MODEL_VERSION,
         api_key=GEMINI_API_KEY,
-        embed_batch_size=1,
+        embed_batch_size=20,  # RPM (100/dk) tüketimini azaltır, TPM'i değiştirmez
     )
     Settings.llm = GoogleGenAI(
         model="gemini-flash-latest",
@@ -214,41 +214,100 @@ def embed_ve_kaydet():
             nodes = nodes[:MAKALE_BASINA_MAX_CHUNK]
         return nodes
 
-    grup_boyutu = 5
-    for i in range(0, len(yeni_makaleler), grup_boyutu):
-        grup = yeni_makaleler[i:i+grup_boyutu]
-        documents = []
-        for (link, title, domain, source, published_ts, full_text,
-             source_type, doc_type, extra) in grup:
-            documents.append(Document(
-                text=full_text,
-                metadata={
-                    "link": link,
-                    "title": title,
-                    "domain": domain,
-                    "source": source,
-                    "published_at": str(published_ts),
-                    "source_type": source_type,
-                    "doc_type": doc_type,
-                    "extra": extra,
-                    "content_hash": icerik_hash_hesapla(full_text),
-                    "embed_model_version": EMBED_MODEL_VERSION,
-                },
-                doc_id=link,
-            ))
-        try:
+    # --- TPM (dakikalık token) bütçe takibi ---
+    # Gemini Embedding 1: RPM 100, TPM 30.000, RPD 1.000. embed_batch_size
+    # RPM'i korur ama TPM'i DEĞİŞTİRMEZ (araştırma: "batching TPM'i düşürmez,
+    # sadece istek sayısını azaltır"). Bu yüzden gönderdiğimiz tahmini token
+    # miktarını kendimiz takip edip, güvenli sınıra (%80 = 24.000) yaklaşınca
+    # dakikalık pencerenin sıfırlanmasını bekliyoruz.
+    TPM_GUVENLI_SINIR = 24000
+    _pencere_baslangic = time.time()
+    _pencere_token_sayaci = 0
+
+    def token_tahmini(metin: str) -> int:
+        return max(1, len(metin) // 4)  # kaba tahmin: ~4 karakter = 1 token
+
+    def tpm_bekle_gerekirse(eklenecek_token: int):
+        nonlocal _pencere_baslangic, _pencere_token_sayaci
+        gecen_sure = time.time() - _pencere_baslangic
+        if gecen_sure > 60:
+            _pencere_baslangic = time.time()
+            _pencere_token_sayaci = 0
+            return
+        if _pencere_token_sayaci + eklenecek_token > TPM_GUVENLI_SINIR:
+            bekleme = max(0, 60 - gecen_sure) + 2
+            print(f"    TPM güvenli sınıra yaklaşıldı, {bekleme:.0f}sn bekleniyor...")
+            time.sleep(bekleme)
+            _pencere_baslangic = time.time()
+            _pencere_token_sayaci = 0
+
+    def index_e_yaz_retry_ile(nodes, max_deneme: int = 3):
+        for deneme in range(1, max_deneme + 1):
+            try:
+                VectorStoreIndex(nodes=nodes, storage_context=storage_context)
+                return True
+            except Exception as e:
+                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                    bekleme = 30 * deneme
+                    print(f"    429 (deneme {deneme}/{max_deneme}), {bekleme}sn bekleniyor...")
+                    time.sleep(bekleme)
+                else:
+                    print(f"    Beklenmeyen hata: {e}")
+                    return False
+        print(f"    {max_deneme} denemeden sonra vazgeçildi, bir sonraki DAG çalışmasında tekrar denenecek.")
+        return False
+
+    # --- B3 + TPM koruması: doc_type'a göre GRUP BOYUTU da değişiyor ---
+    # full_paper tek başına ~40 chunk x ~1024 token = ~41K token'a çıkabilir,
+    # TPM sınırının (30K) üstünde - bu yüzden full_paper TEK TEK işlenir.
+    # news/abstract_only küçük (~2-5 chunk), 5'li grup halinde işlenmeye devam eder.
+    full_paper_makaleler = [m for m in yeni_makaleler if m[7] == "full_paper"]  # index 7 = doc_type
+    diger_makaleler = [m for m in yeni_makaleler if m[7] != "full_paper"]
+
+    def grup_isle(makale_listesi, grup_boyutu):
+        nonlocal _pencere_token_sayaci
+        for i in range(0, len(makale_listesi), grup_boyutu):
+            grup = makale_listesi[i:i+grup_boyutu]
+            documents = []
+            for (link, title, domain, source, published_ts, full_text,
+                 source_type, doc_type, extra) in grup:
+                documents.append(Document(
+                    text=full_text,
+                    metadata={
+                        "link": link,
+                        "title": title,
+                        "domain": domain,
+                        "source": source,
+                        "published_at": str(published_ts),
+                        "source_type": source_type,
+                        "doc_type": doc_type,
+                        "extra": extra,
+                        "content_hash": icerik_hash_hesapla(full_text),
+                        "embed_model_version": EMBED_MODEL_VERSION,
+                    },
+                    doc_id=link,
+                ))
+
             tum_node_lar = []
             for doc in documents:
                 tum_node_lar.extend(belge_tipine_gore_chunkla(doc))
+            tum_node_lar = ChunkSirasiEkle()(tum_node_lar)
 
-            chunk_sirasi_ekleyici = ChunkSirasiEkle()
-            tum_node_lar = chunk_sirasi_ekleyici(tum_node_lar)
+            tahmini_toplam_token = sum(token_tahmini(n.text) for n in tum_node_lar)
+            tpm_bekle_gerekirse(tahmini_toplam_token)
 
-            VectorStoreIndex(nodes=tum_node_lar, storage_context=storage_context)
-            print(f"Grup {i//grup_boyutu + 1} işlendi ({len(grup)} makale, {len(tum_node_lar)} chunk).")
-        except Exception as e:
-            print(f"Grup {i//grup_boyutu + 1} hata verdi: {e}")
-        time.sleep(20)
+            basarili = index_e_yaz_retry_ile(tum_node_lar)
+            if basarili:
+                _pencere_token_sayaci += tahmini_toplam_token
+                print(f"  İşlendi: {len(grup)} makale, {len(tum_node_lar)} chunk, "
+                      f"~{tahmini_toplam_token} token.")
+            time.sleep(5)
+
+    print(f"full_paper: {len(full_paper_makaleler)} makale (tek tek işlenecek)")
+    grup_isle(full_paper_makaleler, grup_boyutu=1)
+
+    print(f"news/abstract_only: {len(diger_makaleler)} makale (5'li grup)")
+    grup_isle(diger_makaleler, grup_boyutu=5)
 
     print("Tüm yeni makaleler işlendi.")
 
@@ -266,6 +325,18 @@ with DAG(
         task_id="fetch_articles",
         databricks_conn_id="databricks_default",
         job_id=998396375289778,
+    )
+
+    fetch_arxiv = DatabricksRunNowOperator(
+        task_id="fetch_arxiv",
+        databricks_conn_id="databricks_default",
+        job_id=965649450953827,
+    )
+
+    arxiv_pdf_parse = DatabricksRunNowOperator(
+        task_id="arxiv_pdf_parse",
+        databricks_conn_id="databricks_default",
+        job_id=833346909439227,
     )
 
     run_dbt_models = BashOperator(
@@ -294,4 +365,11 @@ with DAG(
         python_callable=embed_ve_kaydet,
     )
 
-    fetch_articles >> run_dbt_models >> run_dbt_tests >> generate_embeddings
+    # fetch_articles (RSS) ve fetch_arxiv PARALEL çalışır, birbirini beklemez.
+    # arxiv_pdf_parse SADECE fetch_arxiv'e bağımlı (PDF işlemek için önce
+    # arXiv metadata'sının raw_articles'da olması gerekiyor).
+    # dbt hem RSS hem arXiv verisinin raw_articles'a yazılmış olmasını bekler
+    # - bu yüzden run_dbt_models, fetch_articles VE arxiv_pdf_parse'ın ikisini
+    # de bekliyor (RSS zaten hızlı biter, arXiv+PDF parse daha uzun sürer).
+    fetch_arxiv >> arxiv_pdf_parse
+    [fetch_articles, arxiv_pdf_parse] >> run_dbt_models >> run_dbt_tests >> generate_embeddings
