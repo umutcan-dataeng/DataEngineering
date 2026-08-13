@@ -66,9 +66,18 @@ def makale_tam_metnini_cek(url, container_class, paragraph_class=None):
 import json
 
 def fetch_domain_articles(domain_config):
+    """
+    SADECE type == 'rss_scrape' olan kaynakları işler. arxiv_api gibi başka
+    türdeki kaynaklar 02_fetch_arxiv.py gibi AYRI notebook'larda işlenir -
+    bu fonksiyon onları atlar (content_container_class gibi RSS'e özel
+    alanlar arxiv_api kaynaklarında hiç yok, KeyError'a yol açardı).
+    """
     domain_name = domain_config["name"]
     articles = []
     for source in domain_config["sources"]:
+        if source.get("type", "rss_scrape") != "rss_scrape":
+            continue  # bu source başka bir notebook'un sorumluluğunda
+
         feed = feedparser.parse(source["url"])
         for entry in feed.entries:
             tam_metin = makale_tam_metnini_cek(
@@ -84,18 +93,8 @@ def fetch_domain_articles(domain_config):
                 "published": entry.get("published", None),
                 "summary": entry.get("summary", None),
                 "full_text": tam_metin,
-                # --- A1: canonical document model alanları ---
-                # source_type: toplama YÖNTEMİ (Faz B'de arXiv/PubMed eklenince
-                # dallanacak). domains.yml'e "type" alanı eklenene kadar (A2)
-                # sabit - şu an tek toplama yöntemimiz RSS+scrape.
                 "source_type": source.get("type", "rss_scrape"),
-                # doc_type: belge ŞEKLİ (chunking policy'nin girdisi, B3).
-                # Haberler için hep "news" - abstract_only/full_paper Faz B'de gelecek.
                 "doc_type": "news",
-                # extra: kaynağa özel alanlar için genişleme kapasitesi.
-                # Şu an boş - DOI/yazarlar/dergi gibi alanlar Faz B'de buraya girecek.
-                # JSON STRING olarak tutuyoruz (Delta'da JSONB yok); pgvector
-                # tarafında bu string doğrudan JSONB'ye çevrilebilir.
                 "extra": json.dumps({}),
             })
     return articles
