@@ -593,7 +593,7 @@ def embed_ve_kaydet():
 with DAG(
     dag_id="fetch_articles_pipeline",
     start_date=datetime(2026, 1, 1),
-    schedule="@daily",
+    schedule=None,   #@daily yap sonrasında
     catchup=False,
     default_args={
         "on_failure_callback": hata_bildirimi_gonder,
