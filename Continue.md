@@ -5,6 +5,7 @@
 ![alt text](image-4.png)
 
 ![alt text](image-5.png)
+![alt text](image-6.png)
 
 chunksize 2048 yapıldı max chunk 50
 

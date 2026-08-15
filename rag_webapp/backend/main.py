@@ -70,7 +70,6 @@ load_dotenv()
 ADMIN_PASSWORD = config.ADMIN_PASSWORD
 ADMIN_TOKEN_SURESI = config.ADMIN_TOKEN_SURESI
 gecerli_admin_tokenlari = {}  # artık set değil, dict: {token: olusturulma_zamani}
-GEMINI_API_KEY = config.GEMINI_API_KEY
 
 TOOL_ETIKETLERI = {
     "makale_ara": "🔎 Konu bazlı arama yapıldı",
@@ -79,13 +78,17 @@ TOOL_ETIKETLERI = {
     "makaleleri_ozetle": "📝 Özetleme yapıldı (hiyerarşik)",
 }
 
+GEMINI_API_KEY = config.GEMINI_API_KEY
+GEMINI_LLM_API_KEY = os.getenv("GEMINI_LLM_API_KEY")   # eklendi
+
+
 Settings.embed_model = GoogleGenAIEmbedding(
     model_name=config.GEMINI_EMBED_MODEL,
-    api_key=GEMINI_API_KEY,
+    api_key=GEMINI_API_KEY,          # embedding paid key'de kalıyor
 )
 Settings.llm = GoogleGenAI(
     model=config.GEMINI_MODEL,
-    api_key=GEMINI_API_KEY,
+    api_key=GEMINI_LLM_API_KEY,      # cevap üretimi artık free key'de
     temperature=0,
 )
 

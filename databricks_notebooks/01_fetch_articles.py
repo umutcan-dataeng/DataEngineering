@@ -17,21 +17,6 @@ dbutils.library.restartPython()
 
 # COMMAND ----------
 
-from google import genai
-
-client = genai.Client(api_key="AQ.Ab8RN6KOiuJw2twM0kNUicz7tKZgQhouCzAJHrwTDJWNfawACw")
-
-result = client.models.embed_content(
-    model="gemini-embedding-001",
-    contents="Bu bir test cümlesidir, embedding üretimi deniyoruz."
-)
-
-embedding_vektoru = result.embeddings[0].values
-print(f"Vektör boyutu: {len(embedding_vektoru)}")
-print(f"İlk 5 değer: {embedding_vektoru[:5]}")
-
-# COMMAND ----------
-
 import feedparser
 import yaml
 from pyspark.sql.types import StructType, StructField, StringType

@@ -21,6 +21,7 @@ PG_BAGLANTI = dict(
 # ---- Gemini ----
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+GEMINI_LLM_API_KEY = os.getenv("GEMINI_LLM_API_KEY") or GEMINI_API_KEY
 GEMINI_EMBED_MODEL = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001")
 GEMINI_EMBED_DIM = int(os.getenv("GEMINI_EMBED_DIM", "3072"))
 GEMINI_GUNLUK_LIMIT = int(os.getenv("GEMINI_GUNLUK_LIMIT", "500"))

@@ -62,7 +62,6 @@ def embed_ve_kaydet():
     from llama_index.core import Settings
     from datetime import datetime as dt, timedelta, timezone
     from collections import defaultdict
-    from google import genai
     import time
     import math
     import re
@@ -78,12 +77,13 @@ def embed_ve_kaydet():
     Settings.embed_model = GoogleGenAIEmbedding(
         model_name=EMBED_MODEL_VERSION,
         api_key=GEMINI_API_KEY,
-        embed_batch_size=20,  # RPM (100/dk) tüketimini azaltır, TPM'i değiştirmez
+        embed_batch_size=20,  # NOT: canlı testte istek sayısını azaltmadığı doğrulandı (1 chunk = 1 istek).
+    # Tier 1'de RPM/RPD bol olduğu için önemsiz, ama yanlış varsayımı düzeltiyoruz.
     )
-    Settings.llm = GoogleGenAI(
-        model="gemini-flash-latest",
-        api_key=GEMINI_API_KEY,
-    )
+    #Settings.llm = GoogleGenAI(
+    #    model="gemini-flash-latest",
+    #    api_key=GEMINI_API_KEY,
+    #)
      # --- YENİ: chunk'lara sıra numarası ekleyen transform adımı ---
     class ChunkSirasiEkle(TransformComponent):
         """
@@ -115,6 +115,7 @@ def embed_ve_kaydet():
                source_type, doc_type, extra
         FROM workspace.default.raw_articles
         WHERE full_text IS NOT NULL
+            AND published_ts >= current_date() - INTERVAL 30 DAYS
     """)
     makaleler = cursor.fetchall()
     cursor.close()
@@ -219,7 +220,14 @@ def embed_ve_kaydet():
     # civarı, daha büyük pencere değil - "context cliff" ~2500 token'da
     # kaliteyi düşürüyor). Fark chunk boyutunda değil, referans/bibliyografya
     # bölümünün embed öncesi kesilmiş olmasında (03_arxiv_pdf_parse.py).
-    splitter = SentenceSplitter(chunk_size=2048, chunk_overlap=200)
+    # doc_type'a göre AYRI chunk boyutu:
+    # - news: 1024 (A0 baseline'ı bu ayarla ölçüldü, recall@5=0.9309 - kısa
+    #   metinlerde küçük chunk daha keskin eşleşme veriyor, ve haberler zaten
+    #   az chunk ürettiği için 2048'e çıkarmanın API tasarrufu ihmal edilebilir)
+    # - full_paper: 2048 (RPD darboğazı - her chunk 1 istek, günlük 1000 limit;
+    #   40 chunk/makale -> ~20 chunk/makale, kotayı yarıya indiriyor)
+    splitter_news = SentenceSplitter(chunk_size=1024, chunk_overlap=200)
+    splitter_full_paper = SentenceSplitter(chunk_size=2048, chunk_overlap=200)
     MAKALE_BASINA_MAX_CHUNK = 50
 
     def belge_tipine_gore_chunkla(document) -> list:
@@ -229,7 +237,8 @@ def embed_ve_kaydet():
             print(f"    [{baslik}] abstract_only -> 1 chunk (bölünmedi)")
             return [TextNode(text=document.text, metadata=document.metadata)]
 
-        nodes = splitter.get_nodes_from_documents([document])
+        aktif_splitter = splitter_full_paper if doc_type == "full_paper" else splitter_news
+        nodes = aktif_splitter.get_nodes_from_documents([document])
         orijinal_sayi = len(nodes)
         if orijinal_sayi > MAKALE_BASINA_MAX_CHUNK:
             kirpilan = orijinal_sayi - MAKALE_BASINA_MAX_CHUNK
@@ -250,7 +259,7 @@ def embed_ve_kaydet():
     # de yutacak kadar geniş. Alt gruplar artık ~18-19 chunk'a düşer
     # (embed_batch_size=20'ye yakın), bu da gerçek API istek sayısını
     # ARTIRMAZ (ceil(19/20)=1 vs önceki ceil(30/20)=2 - aslında azaltabilir).
-    TPM_GUVENLI_SINIR = 25000
+    TPM_GUVENLI_SINIR = 500000
     # KAYAN PENCERE: her isteğin (zaman_damgasi, token_miktari) çiftini
     # tutuyoruz. "60 saniye geçti mi, sıfırla" gibi kaba bir sabit pencere
     # yerine, HER kontrol anında "son 60 saniyede gerçekten ne kadar token
@@ -263,7 +272,7 @@ def embed_ve_kaydet():
     # (1000) aşabilir. Sınıra yaklaşınca İŞİ DURDURUYORUZ (hata değil,
     # bilinçli erteleme) - kalan makaleler idempotency sayesinde ERTESİ GÜN
     # otomatik devam eder.
-    RPD_GUVENLI_SINIR = 800
+    RPD_GUVENLI_SINIR = 50000
 
     def _kota_gunu() -> str:
         # RPD gece yarısı Pasifik'te (08:00 UTC) sıfırlanır
@@ -300,36 +309,34 @@ def embed_ve_kaydet():
 
     _gunluk_istek_sayaci = _rpd_sayaci_oku()
     print(f"\nBugünkü ({_kota_gunu()}) RPD kullanımı: "
-          f"{_gunluk_istek_sayaci}/{RPD_GUVENLI_SINIR} (gerçek limit 1000)")
+          f"{_gunluk_istek_sayaci}/{RPD_GUVENLI_SINIR} (gerçek limit: Unlimited, paid tier)")
 
     
-    _token_sayim_client = genai.Client(api_key=GEMINI_API_KEY)
+    # _token_sayim_client = genai.Client(api_key=GEMINI_API_KEY)
 
     def token_tahmini(metin: str) -> int:
         """
-        GERÇEK Gemini token sayımı - count_tokens API'si ÜCRETSİZ ve embedding
-        kotamızdan (RPM 100 / TPM 30K / RPD 1000) TAMAMEN AYRI bir hatta çalışır
-        (kendi RPM'i 3000, hiç ücret/kota tüketmiyor). karakter//4 tahmini
-        sistematik olarak düşük çıkıyordu (canlıda 429 ile kanıtlandı: 25000
-        tahmin edilen token'da gerçek sayı 30000'i aşmıştı) - artık tahmin
-        değil, kesin sayı kullanıyoruz.
-        Ağ hatası gibi nadir durumlarda kaba tahmine düşer (sistem çökmesin).
+        count_tokens API çağrısı KALDIRILDI. Sebep: o çağrılar da embedding
+        modelinin TPM sayacına giriyor - her chunk'ı iki kez saydırıyorduk
+        (canlıda gözlemlendi: 23.868 token hesapladık ama gerçekte 44K TPM
+        tüketildi, ~2 kat).
+
+        Artık API'ye sormuyoruz: SentenceSplitter zaten chunk_size'ı GARANTİ
+        ediyor (news 1024, full_paper 2048 token), yani üst sınırı biliyoruz.
+        Karakter tabanlı tahmini bu üst sınırla kısıtlıyoruz. //3 kullanıyoruz
+        (//4 değil) çünkü //4 gerçek token sayısını sistematik olarak düşük
+        gösteriyordu - kötümser tahmin güvenli tarafta kalır.
         """
-        try:
-            sonuc = _token_sayim_client.models.count_tokens(
-                model=EMBED_MODEL_VERSION, contents=metin
-            )
-            return sonuc.total_tokens
-        except Exception:
-            return max(1, len(metin) // 4)  # nadir hata durumunda kaba tahmine düş
+        return min(2048, max(1, len(metin) // 3))
         
     _token_cache = {}
 
     def token_cacheli(node) -> int:
         """
-        Aynı node'un token sayısı 3 ayrı yerde hesaplanıyordu (alt gruplama +
-        loglama + işleme) - her biri ayrı count_tokens HTTP çağrısı demekti
-        (40 chunk = 120 çağrı). Cache ile 1'e indiriyoruz.
+        Aynı node'un token tahmini 3 ayrı yerde hesaplanıyor (alt gruplama +
+        loglama + işleme). Artık API çağrısı yok (count_tokens kaldırıldı),
+        sadece string uzunluğu hesabı - ama cache yine de gereksiz tekrarı
+        önlüyor.
         """
         if node.node_id not in _token_cache:
             _token_cache[node.node_id] = token_tahmini(node.text)
@@ -378,7 +385,9 @@ def embed_ve_kaydet():
             except Exception as e:
                 hata_metni = str(e)
                 if "429" in hata_metni or "RESOURCE_EXHAUSTED" in hata_metni:
-                    kisa_sebep = hata_metni[:400].replace("\n", " ")
+                    kisa_sebep = hata_metni[:2000].replace("\n", " ")
+                    _gunluk_istek_sayaci += len(nodes)
+                    _rpd_sayaci_arttir(len(nodes))
 
                     # RPD (günlük) kotası tükendiyse beklemek işe yaramaz -
                     # gece yarısı Pasifik'te (08:00 UTC) sıfırlanır.
@@ -424,13 +433,13 @@ def embed_ve_kaydet():
             for (link, title, domain, source, published_ts, full_text,
                  source_type, doc_type, extra) in grup:
                 documents.append(Document(
-                    text=full_text,
+                    text=(full_text or "").replace("\x00", ""),
                     metadata={
                         "link": link, "title": title, "domain": domain,
                         "source": source, "published_at": str(published_ts),
                         "source_type": source_type, "doc_type": doc_type,
                         "extra": extra,
-                        "content_hash": icerik_hash_hesapla(full_text),
+                        "content_hash": icerik_hash_hesapla((full_text or "").replace("\x00", "")),
                         "embed_model_version": EMBED_MODEL_VERSION,
                     },
                     doc_id=link,
@@ -444,9 +453,18 @@ def embed_ve_kaydet():
             alt_gruplar = []
             mevcut_alt_grup = []
             mevcut_alt_grup_token = 0
+            # Alt grup hem TOKEN hem CHUNK SAYISI ile sınırlı. Sadece token
+            # sınırı yetmiyordu: 10 chunk saniyeler içinde art arda gidince
+            # Gemini'nin kayan penceresi bunu tek bir "an" olarak görüp
+            # limite değiyor (429, ama QuotaFailure detayı yok = tanımlı
+            # kotayı aşmıyoruz, anlık dalgalanma).
+            ALT_GRUP_MAX_CHUNK = 20
             for node in tum_node_lar:
                 node_token = token_cacheli(node)
-                if mevcut_alt_grup and (mevcut_alt_grup_token + node_token > TPM_GUVENLI_SINIR):
+                if mevcut_alt_grup and (
+                    mevcut_alt_grup_token + node_token > TPM_GUVENLI_SINIR
+                    or len(mevcut_alt_grup) >= ALT_GRUP_MAX_CHUNK
+                ):
                     # Bu chunk eklenirse sınır aşılacaktı - sepeti burada kapat.
                     alt_gruplar.append(mevcut_alt_grup)
                     mevcut_alt_grup = []
@@ -502,7 +520,7 @@ def embed_ve_kaydet():
                           f"Bu ve sonraki alt gruplardaki toplam {kalan_bu_alt_grup + kalan_sonraki} chunk "
                           f"bir sonraki DAG çalışmasında baştan denenecek.")
                     break  # bu makalenin kalan alt gruplarını da atla, tutarsız kısmi yazma birikmesin
-                time.sleep(5)
+                time.sleep(1)
 
             if toplam_basarili_chunk == len(tum_node_lar):
                 print(f"    → TAMAMLANDI: {toplam_basarili_chunk}/{len(tum_node_lar)} chunk (tam).")

@@ -36,6 +36,7 @@ def referanslari_kes(tam_metin: str) -> str:
     yazılan full_text zaten temizlenmiş halidir) - böylece hash, gerçekte
     embed edilecek içeriği temsil eder.
     """
+    
     desen = re.compile(r'\n\s*(references|bibliography)\s*\n', re.IGNORECASE)
     eslesme = desen.search(tam_metin)
     if eslesme:
@@ -62,6 +63,7 @@ def arxiv_pdf_metnini_cek(pdf_url: str, timeout: int = 30) -> str | None:
         with pdfplumber.open(io.BytesIO(response.content)) as pdf:
             sayfalar = [sayfa.extract_text(x_tolerance=1) or "" for sayfa in pdf.pages]
         tam_metin = "\n".join(sayfalar).strip()
+        tam_metin = tam_metin.replace("\x00", "")
         tam_metin = referanslari_kes(tam_metin)
 
         return tam_metin if tam_metin else None
