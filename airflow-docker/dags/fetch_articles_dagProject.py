@@ -235,8 +235,18 @@ def embed_ve_kaydet():
     # - full_paper: 2048 (RPD darboğazı - her chunk 1 istek, günlük 1000 limit;
     #   40 chunk/makale -> ~20 chunk/makale, kotayı yarıya indiriyor)
     splitter_news = SentenceSplitter(chunk_size=1024, chunk_overlap=200)
-    splitter_full_paper = SentenceSplitter(chunk_size=2048, chunk_overlap=200)
-    MAKALE_BASINA_MAX_CHUNK = 50
+    # B4-4 bulgusu: chunk_size=2048 ile engineering (full_paper) golden set'inde
+    # recall@5=0.067 çıktı (ai_tech'in 0.98'ine karşı). Dönen chunk'ların skorları
+    # 0.55-0.68 aralığında sıkışmıştı - hiçbir chunk keskin eşleşme veremiyordu,
+    # çünkü 2048 token'lık chunk makalenin birden fazla bölümünü (yöntem+deney+
+    # sonuç) tek vektörde "seyreltiyor". 2048 seçimi RPD tasarrufu için yapılmıştı
+    # (roadmap B3), retrieval kalitesi ölçülmeden. 1024'e düşürüyoruz - haberle
+    # aynı boyut, daha keskin/dar embedding.
+    splitter_full_paper = SentenceSplitter(chunk_size=1024, chunk_overlap=200)
+    # chunk_size yarıya indiği için makale başına chunk sayısı ~2 katına çıkar
+    # (önceki ortalama ~13.4 chunk/makale idi, şimdi ~27 beklenir). MAKALE_BASINA_MAX_CHUNK
+    # bunu karşılayacak şekilde artırılıyor (roadmap'te zaten 120 planlanmıştı).
+    MAKALE_BASINA_MAX_CHUNK = 120
 
     def belge_tipine_gore_chunkla(document) -> list:
         doc_type = document.metadata.get("doc_type", "news")

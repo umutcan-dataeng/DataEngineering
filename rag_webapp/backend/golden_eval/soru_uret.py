@@ -23,19 +23,43 @@ llm = GoogleGenAI(model=config.GEMINI_MODEL, api_key=config.GEMINI_API_KEY, temp
 import psycopg2
 
 
-def makaleleri_ornekle(n: int) -> list[dict]:
-    """Korpustan rastgele n makale çeker (her makalenin ilk chunk'ı yeterli)."""
+def makaleleri_ornekle(n: int, domain: str = None, metin_uzunluk: int = 2000) -> list[dict]:
+    """
+    Korpustan rastgele n makale çeker (her makalenin ilk chunk'ı yeterli).
+
+    domain: verilirse SADECE o domain'den örnekler (B4: engineering için ayrı
+    golden set üretirken, ai_tech ağırlıklı rastgele örneklemin engineering'i
+    ezmesini önler - 276 vs 85 makale oranı düşünülürse filtresiz örnekleme
+    neredeyse hep ai_tech seçerdi).
+
+    metin_uzunluk: akademik makalelerde ilk 2000 karakter çoğunlukla yazar/kurum
+    bilgisiyle doluyor (bkz. korpus incelemesi); engineering için bu daha büyük
+    tutulmalı ki gerçek içerik (abstract'ın devamı) LLM'e ulaşsın.
+    """
     conn = psycopg2.connect(**_PG_BAGLANTI)
     cur = conn.cursor()
-    cur.execute(
-        """
-        SELECT DISTINCT ON (metadata_->>'link')
-               metadata_->>'title', metadata_->>'link',
-               metadata_->>'domain', text
-        FROM data_article_embeddings
-        ORDER BY metadata_->>'link', metadata_->>'chunk_index'
-        """
-    )
+    if domain:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (metadata_->>'link')
+                   metadata_->>'title', metadata_->>'link',
+                   metadata_->>'domain', text
+            FROM data_article_embeddings
+            WHERE metadata_->>'domain' = %s
+            ORDER BY metadata_->>'link', metadata_->>'chunk_index'
+            """,
+            (domain,),
+        )
+    else:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (metadata_->>'link')
+                   metadata_->>'title', metadata_->>'link',
+                   metadata_->>'domain', text
+            FROM data_article_embeddings
+            ORDER BY metadata_->>'link', metadata_->>'chunk_index'
+            """
+        )
     satirlar = cur.fetchall()
     cur.close()
     conn.close()
@@ -43,12 +67,12 @@ def makaleleri_ornekle(n: int) -> list[dict]:
     random.seed(42)  # tekrarlanabilirlik
     secilen = random.sample(satirlar, min(n, len(satirlar)))
     return [
-        {"title": t, "link": l, "domain": d, "metin": m[:2000]}
+        {"title": t, "link": l, "domain": d, "metin": m[:metin_uzunluk]}
         for t, l, d, m in secilen
     ]
 
 
-PROMPT = """Aşağıda bir makalenin başlığı ve metni var. Bu makaleyi arayan bir kullanıcının sorabileceği 2 soru üret.
+PROMPT_HABER = """Aşağıda bir makalenin başlığı ve metni var. Bu makaleyi arayan bir kullanıcının sorabileceği 2 soru üret.
 
 KURALLAR:
 1. Birinci soru "lexical" tipinde olsun: makaledeki özel isimleri/terimleri (şirket, ürün, teknoloji adı) kullanabilir.
@@ -63,12 +87,37 @@ BAŞLIK: {title}
 
 METİN: {metin}"""
 
+# B4 öncesi eklendi: engineering domain'i akademik makale (full_paper) içeriyor.
+# Metin yazar/kurum/e-posta bilgisiyle başlıyor (bkz. korpus incelemesi), PROMPT_HABER'in
+# "kullanıcı bu haberi nasıl arar" çerçevesi burada uymuyor - araştırmacı bir makaleyi
+# yöntem/teknik terim/problem tanımıyla arar, "olay" ile değil.
+PROMPT_AKADEMIK = """Aşağıda akademik bir makalenin başlığı ve metni var (yazar/kurum bilgisi
+metnin başında olabilir, bunu YOK SAY, asıl içeriğe - abstract/probleme - odaklan). Bu makaleyi
+arayan bir araştırmacı/mühendisin sorabileceği 2 soru üret.
+
+KURALLAR:
+1. Birinci soru "lexical" tipinde olsun: makaledeki teknik terimi, yöntem/araç adını,
+   ya da spesifik kavramı kullanabilir (örn. "symbolic execution", "agentic coding" gibi).
+2. İkinci soru "semantic" tipinde olsun: başlıktaki kelimeleri KULLANMA, ele alınan problemi
+   kendi cümleleriyle parafraz et. Bir araştırmacı bu makaleyi ararken nasıl sorardı?
+3. Sorular TÜRKÇE olsun.
+4. Cevabı bu makalede bulunabilmeli, genel kültür sorusu olmamalı.
+5. Yazar adı, kurum adı, e-posta gibi bilgilerden SORU ÜRETME - bunlar makalenin konusu değil.
+6. SADECE aşağıdaki JSON'u döndür, başka hiçbir şey yazma, markdown kod bloğu kullanma:
+
+{{"lexical": "...", "semantic": "..."}}
+
+BAŞLIK: {title}
+
+METİN: {metin}"""
+
 
 #API DOLUNCA BEKLİYOR VE TEKRAR DEVAM EDİYOR
 def sorular_uret(makale: dict, max_deneme: int = 3) -> dict | None:
+    prompt_sablonu = PROMPT_AKADEMIK if makale.get("domain") == "engineering" else PROMPT_HABER
     for deneme in range(1, max_deneme + 1):
         try:
-            yanit = str(llm.complete(PROMPT.format(title=makale["title"], metin=makale["metin"])))
+            yanit = str(llm.complete(prompt_sablonu.format(title=makale["title"], metin=makale["metin"])))
             temiz = yanit.strip().replace("```json", "").replace("```", "").strip()
             try:
                 return json.loads(temiz)
@@ -94,9 +143,17 @@ def main():
                    help="Bu index'ten itibaren devam et (0-tabanlı, önceki kesintiden sonra kullan)")
     p.add_argument("--bekleme-saniye", type=float, default=4.5,
                    help="Her makale arası bekleme (RPM 15 limiti için varsayılan güvenli)")
+    p.add_argument("--domain", default=None,
+                   help="Sadece bu domain'den örnekle (örn. engineering). "
+                        "Verilmezse tüm korpustan rastgele örnekler.")
+    p.add_argument("--metin-uzunluk", type=int, default=2000,
+                   help="Makale metninden LLM'e verilecek karakter sayısı. "
+                        "Akademik makalelerde (engineering) yazar/kurum bilgisi başta "
+                        "yer kapladığı için daha büyük tutulması önerilir (örn. 3500).")
     args = p.parse_args()
 
-    makaleler = makaleleri_ornekle(args.makale_sayisi)
+    makaleler = makaleleri_ornekle(args.makale_sayisi, domain=args.domain,
+                                    metin_uzunluk=args.metin_uzunluk)
     print(f"{len(makaleler)} makale örneklendi (seed sabit, aynı liste), sorular üretiliyor...")
     if args.baslangic:
         print(f"[{args.baslangic}]'den devam ediliyor.")
