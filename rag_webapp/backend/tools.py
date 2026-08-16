@@ -74,6 +74,40 @@ CREATE TABLE IF NOT EXISTS sistem_ayarlari (
     anahtar TEXT PRIMARY KEY,
     deger TEXT
 );
+
+-- C1: Hybrid search için BM25/tsvector desteği.
+-- data_article_embeddings LlamaIndex tarafından oluşturuluyor (init.sql'de
+-- değil), yani bu tablo migrasyon çalıştığı anda VAR OLMAYABİLİR (örn. ilk
+-- kurulumda hiç embed DAG'ı çalışmamışsa). DO bloğu ile varlığını kontrol
+-- ediyoruz - yoksa sessizce atlanır, sonraki migrasyon koşumunda (tablo
+-- oluştuktan sonra) otomatik tamamlanır.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_name = 'data_article_embeddings'
+    ) THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'data_article_embeddings' AND column_name = 'text_search'
+        ) THEN
+            -- GENERATED ALWAYS ... STORED: tsvector, text sütunu her
+            -- değiştiğinde PostgreSQL tarafından OTOMATİK yeniden hesaplanır.
+            -- Manuel UPDATE/trigger yazmaya gerek yok.
+            -- 'english' konfigürasyonu: korpus (haberler + arXiv) İngilizce.
+            -- Kullanıcı Türkçe soruyor ama sorgudaki ayırt edici kelimeler
+            -- (özel isim, teknik terim: "OpenCodeReview", "N2NMatcher") zaten
+            -- İngilizce/orijinal halinde geçiyor - stemmer bunları bozmuyor,
+            -- sadece yaygın İngilizce kelimeleri (the, is, a...) filtreliyor.
+            ALTER TABLE data_article_embeddings
+                ADD COLUMN text_search tsvector
+                GENERATED ALWAYS AS (to_tsvector('english', text)) STORED;
+        END IF;
+
+        CREATE INDEX IF NOT EXISTS data_article_embeddings_text_search_idx
+            ON data_article_embeddings USING GIN (text_search);
+    END IF;
+END $$;
 """
 
 
@@ -612,6 +646,12 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
     Kullanıcı bir KONU sorduğunda kullanılır ("X hakkında ne var", "Y ile ilgili haber var mı").
     Tarih veya sayı bazlı listeleme için DEĞİL, konu bazlı arama için kullanılır.
 
+    C1: Artık HYBRID (dense + sparse/BM25, RRF ile birleştirilmiş). B4-4'te
+    ölçüldü: dense-only, özel isim/nadir terim içeren sorularda (engineering
+    domain) recall@5 ~0.067'ye düşüyordu - embedding "genel tema" yakalıyor
+    ama "OpenCodeReview", "N2NMatcher" gibi tam terimleri ayırt edemiyordu.
+    BM25/tsvector bu terimleri KESİN eşleştirir, RRF ikisini birleştirir.
+
     sorgu: aranacak konu/soru (Türkçe veya İngilizce olabilir)
     domain: opsiyonel, belirli bir alana filtrelemek için (örn. "ai_tech")
     source: opsiyonel, belirli bir kaynağa filtrelemek için (örn. "techcrunch", "arstechnica")
@@ -632,53 +672,99 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         if filtreler else None
     )
 
-    retriever = index.as_retriever(similarity_top_k=8, filters=metadata_filters)
-    nodes = retriever.retrieve(sorgu)
+    # --- Dense taraf: mevcut embedding araması, DEĞİŞMEDİ ---
+    # RRF için over-fetch yapıyoruz (araştırmada doğrulanan pattern: nihai
+    # sonuç 8 olsa bile, her koldan daha derinden çekip fuse etmek RRF'ye
+    # daha iyi sinyal veriyor). RRF_ADAY_SAYISI, nihai TOP_K'dan büyük.
+    TOP_K = 8
+    RRF_ADAY_SAYISI = 20
 
-    if not nodes:
+    retriever = index.as_retriever(similarity_top_k=RRF_ADAY_SAYISI, filters=metadata_filters)
+    dense_nodes = retriever.retrieve(sorgu)
+    dense_node_id_sirali = [n.node_id for n in dense_nodes]
+
+    # node_id -> node nesnesi haritası (RRF sonrası metadata'ya erişmek için).
+    # Sparse taraf sadece node_id döndürüyor, metin/metadata taşımıyor -
+    # final sonuçları oluştururken dense_nodes'tan alacağız. Sparse-only
+    # bulunan (dense'te hiç görünmeyen) node'lar için ayrıca DB'den çekmemiz
+    # gerekecek (aşağıda).
+    dense_node_haritasi = {n.node_id: n for n in dense_nodes}
+
+    # --- Sparse taraf: BM25/tsvector ---
+    sparse_node_id_sirali = _sparse_ara(sorgu, top_k=RRF_ADAY_SAYISI, domain=domain, source=source)
+
+    if not dense_node_id_sirali and not sparse_node_id_sirali:
+        print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | dense=0 sparse=0 | hiç sonuç yok")
         return []
 
-    # A3 + B4: eşik artık ÇAĞRI PARAMETRESİNDEN değil, HER NODE'UN KENDİ
-    # domain'inden okunuyor.
-    #
-    # Neden: korpus artık karma (ai_tech esik=0.6, engineering esik=0.5).
-    # Agent `domain` argümanını vermezse eski kod _VARSAYILAN_ESIK=0.5'e
-    # düşüyordu - yani A3'te kalibre edilen 0.6 production'da çoğu sorguda
-    # hiç devreye girmiyordu. Ayrıca filtre yokken gelen 8 node farklı
-    # domainlerden gelebilir; tek sayıyla hepsini elemek A3'ün "her domain'in
-    # skor dağılımı farklı" tespitiyle çelişir.
-    #
-    # Eski `en_iyi_skor < esik -> []` bloğu KALDIRILDI: tek eşikte zaten
-    # gereksizdi (max geçemezse hiçbiri geçemez, alttaki döngü [] döndürürdü),
-    # karma eşikte ise hangi eşikle karşılaştırılacağının cevabı yok.
+    # --- RRF birleştirme ---
+    rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
+    rrf_sirali_id_ler = sorted(rrf_skorlari, key=lambda nid: rrf_skorlari[nid], reverse=True)
+
+    # Sparse-only node'lar (dense'te hiç görünmeyen ama BM25'te bulunan) için
+    # metadata/metin DB'den ayrıca çekilmeli - dense_node_haritasi'nde yok.
+    eksik_node_idler = [nid for nid in rrf_sirali_id_ler if nid not in dense_node_haritasi]
+    ek_node_verileri = {}
+    if eksik_node_idler:
+        satirlar = pgvector_sorgula(
+            "SELECT node_id, text, metadata_ FROM data_article_embeddings WHERE node_id = ANY(%s)",
+            (eksik_node_idler,),
+        )
+        for node_id, text, metadata in satirlar:
+            ek_node_verileri[node_id] = {"text": text, "metadata": metadata}
+
+    # --- Eşik uygulama: A3 + B4 mantığı KORUNUYOR (per-node domain eşiği) ---
+    # ÖNEMLİ FARK: RRF skoru (örn. 0.03) ile eski cosine skoru (0.5-0.7 aralığı)
+    # TAMAMEN FARKLI ölçekler. domains.yml'deki esik değerleri (0.5, 0.6)
+    # cosine skoru için kalibre edilmişti - RRF skoruna uygulanamaz.
+    # Bu yüzden eşik SADECE dense skorunun kendisine (varsa) uygulanıyor;
+    # RRF sadece SIRALAMA için kullanılıyor, ELEME için değil. Bir node
+    # sparse-only bulunduysa (dense skoru yok) ve domain eşiği varsa, o
+    # domain'in eşiğini geçip geçmediğini bilemeyiz - bu durumda ELENMEZ
+    # (BM25'in kesin kelime eşleşmesi zaten güçlü bir sinyal, cosine eşiği
+    # şart değil).
     _esik_cache = {}
     sonuclar = []
     elenen = 0
-    for node in nodes:
-        node_domain = node.metadata.get("domain") or domain
-        if node_domain not in _esik_cache:
-            _esik_cache[node_domain] = domain_esigini_getir(node_domain)
-        esik = _esik_cache[node_domain]
 
-        # node.score None olabilir (hybrid/RRF gibi bazı retriever
-        # konfigürasyonlarında skor gelmez) - None ile karşılaştırma
-        # TypeError fırlatır, güvenli tarafta eliyoruz.
-        if node.score is None or node.score < esik:
-            elenen += 1
-            continue
+    for node_id in rrf_sirali_id_ler[:TOP_K]:
+        if node_id in dense_node_haritasi:
+            node = dense_node_haritasi[node_id]
+            meta = node.metadata
+            node_domain = meta.get("domain") or domain
+            if node_domain not in _esik_cache:
+                _esik_cache[node_domain] = domain_esigini_getir(node_domain)
+            esik = _esik_cache[node_domain]
 
-        meta = node.metadata
-        sonuclar.append({
-            "title": meta.get("title"),
-            "link": meta.get("link"),
-            "published_at": meta.get("published_at"),
-            "domain": meta.get("domain"),
-            "source": meta.get("source"),
-            "icerik_ozeti": node.text[:1500],
-        })
+            if node.score is not None and node.score < esik:
+                elenen += 1
+                continue
+
+            sonuclar.append({
+                "title": meta.get("title"),
+                "link": meta.get("link"),
+                "published_at": meta.get("published_at"),
+                "domain": meta.get("domain"),
+                "source": meta.get("source"),
+                "icerik_ozeti": node.text[:1500],
+            })
+        else:
+            veri = ek_node_verileri.get(node_id)
+            if not veri:
+                continue
+            meta = veri["metadata"] or {}
+            sonuclar.append({
+                "title": meta.get("title"),
+                "link": meta.get("link"),
+                "published_at": meta.get("published_at"),
+                "domain": meta.get("domain"),
+                "source": meta.get("source"),
+                "icerik_ozeti": veri["text"][:1500],
+            })
 
     print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} | "
-          f"gelen={len(nodes)} geçen={len(sonuclar)} elenen={elenen} | "
+          f"dense={len(dense_node_id_sirali)} sparse={len(sparse_node_id_sirali)} "
+          f"rrf_toplam={len(rrf_skorlari)} geçen={len(sonuclar)} elenen={elenen} | "
           f"eşikler={_esik_cache}")
     return sonuclar
 
@@ -929,4 +1015,93 @@ def cache_istatistikleri() -> dict:
         "en_eski": str(en_eski) if en_eski else None,
         "en_yeni": str(en_yeni) if en_yeni else None,
     }
+
+import re
+
+def _tsquery_or_olustur(sorgu: str) -> str | None:
+    """
+    C1 canlı testinde bulundu: plainto_tsquery TÜM kelimeleri AND ile
+    birleştirir. Sistem Türkçe sorgu + İngilizce korpus (to_tsvector('english',
+    ...)) kombinasyonu kullanıyor - sorgudaki HERHANGİ bir Türkçe kelime
+    ("davranış", "yöntem") korpusta hiç geçmediği için AND koşulu SESSİZCE
+    sıfır sonuç döndürüyordu (canlıda doğrulandı: "OpenCodeReview deterministik
+    davranış yö..." sorgusunda sparse=0, oysa "opencodereview" tek başına
+    kesin eşleşirdi).
+
+    Çözüm: kelimeleri OR (|) ile birleştiriyoruz. Sadece gerçekten eşleşen
+    kelimeler (teknik terim, İngilizce) katkı sağlıyor; eşleşmeyen Türkçe
+    kelimeler sorguyu bozmadan sessizce yok sayılıyor. ts_rank_cd zaten daha
+    fazla kelime eşleşen dokümanı daha yüksek puanlıyor, OR'a geçmek ayrım
+    gücünü kaybettirmiyor.
+
+    \\w+ ile YALNIZCA alfanümerik kelimeler çıkarılıyor - tsquery özel
+    operatör karakterleri (&, |, !, (, ), :, *) kullanıcı girdisinden asla
+    sızmaz, syntax hatası riski yok.
+    """
+    kelimeler = re.findall(r"\w+", sorgu, flags=re.UNICODE)
+    if not kelimeler:
+        return None
+    return " | ".join(kelimeler)
+
+
+def _sparse_ara(sorgu: str, top_k: int, domain: str = None, source: str = None) -> list:
+    """
+    C1: BM25 tabanlı (tsvector) arama. Dense (embedding) aramanın kaçırdığı
+    özel isim/nadir terim eşleşmelerini yakalamak için var.
+    """
+    tsquery_str = _tsquery_or_olustur(sorgu)
+    if not tsquery_str:
+        return []
+
+    sql = """
+        SELECT id, node_id, ts_rank_cd(text_search, to_tsquery('english', %s)) AS skor
+        FROM data_article_embeddings
+        WHERE text_search @@ to_tsquery('english', %s)
+    """
+    params = [tsquery_str, tsquery_str]
+
+    if domain:
+        sql += " AND metadata_->>'domain' = %s"
+        params.append(domain)
+    if source:
+        sql += " AND metadata_->>'source' ILIKE %s"
+        params.append(f"%{source}%")
+
+    sql += " ORDER BY skor DESC LIMIT %s"
+    params.append(top_k)
+
+    satirlar = pgvector_sorgula(sql, tuple(params))
+    # RRF birleştirmesi node_id (UUID string) üzerinden yapılacak - dense
+    # tarafın (LlamaIndex retriever) NodeWithScore.node_id ile aynı anahtar
+    # uzayında olması gerekiyor. bigint id sadece SQL sorgusu içinde ara
+    # değer, dışarıya sızmıyor.
+    return [node_id for _, node_id, _ in satirlar]
+
+
+def _rrf_birlestir(
+    dense_id_sirali: list,
+    sparse_id_sirali: list,
+    k: int = 60,
+) -> dict:
+    """
+    C1: Reciprocal Rank Fusion. İki ayrı SIRALI id listesini (dense'in
+    node.id'leri, sparse'ın id'leri) tek bir RRF skoruna indirger.
+
+    k=60: araştırma literatüründe standartlaşmış sabit (RRF orijinal makalesi,
+    ayrıca roadmap C1'de zaten bu değer planlanmıştı). Skorları DEĞİL,
+    SIRALARI kullanıyoruz - dense'in cosine skoru (0-1) ile sparse'ın
+    ts_rank_cd skoru (farklı, sınırsız ölçek) doğrudan toplanamaz.
+
+    Dönüş: {id: rrf_skoru} - id bazında toplam RRF puanı, DESC sıralı değil
+    (çağıran taraf sort eder).
+    """
+    rrf_skorlari: dict = {}
+
+    for sira, item_id in enumerate(dense_id_sirali, start=1):
+        rrf_skorlari[item_id] = rrf_skorlari.get(item_id, 0.0) + 1.0 / (k + sira)
+
+    for sira, item_id in enumerate(sparse_id_sirali, start=1):
+        rrf_skorlari[item_id] = rrf_skorlari.get(item_id, 0.0) + 1.0 / (k + sira)
+
+    return rrf_skorlari
 

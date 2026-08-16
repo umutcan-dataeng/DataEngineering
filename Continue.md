@@ -10,6 +10,43 @@
 ![alt text](image-8.png)
 ![alt text](image-9.png)
 
+Analyzed RRF ranking mekanizması ve sparse retrieval performansını değerlendirdi
+Analyzed RRF ranking mekanizması ve sparse retrieval performansını değerlendirdi
+Bu son çıktı, aslında çok iyi haber — teşhisi netleştirdi ve gördüğümüz "1. sıra değil 2. sıra" durumunun bir bug değil, RRF'nin doğal bir sınırı olduğunu gösterdi. Açıklayayım.
+
+Ne oluyor — sparse, doğru makaleyi neredeyse tamamen buldu
+Sparse'ın top-20'sinin tamamı 2608.09290v2'den — yani "OpenCodeReview" kelimesi bu makalenin hemen her chunk'ında tekrar ediyor (makale kendi sistemine defalarca isimle atıfta bulunuyor, akademik yazıda normal bir şey). BM25 bunu doğru yakaladı: bu terim, bu makaleye o kadar özgü ki, makalenin neredeyse tüm parçaları eşleşme kriterini geçiyor. Bu, C1'in tam olarak var oluş amacı — "OpenCodeReview" gibi özel bir terimi kesin olarak bulmak.
+
+Neden yine de 1. sırayı alamadı — RRF'nin beraberlik (tie) sınırı
+RRF chunk (node) seviyesinde çalışıyor, makale seviyesinde değil. Şu oldu:
+
+Dense'in 1. sırası: 2608.10265v1'in bir chunk'ı → RRF katkısı 1/(60+1) = 0.016393
+Sparse'ın 1. sırası: 2608.09290v2'nin bir chunk'ı → RRF katkısı 1/(60+1) = 0.016393
+İkisi tam eşit — çünkü ikisi de kendi listelerinde 1. sırada ama diğer listede hiç görünmüyorlar (kesişim yok, gördüğümüz gibi). Eşit skorda, sorted() kararlı sıralama yapıyor — yani dict'e önce eklenen (bizim kodda dense önce işleniyor) eşitlikte öne geçiyor. Bu yüzden 2608.10265v1 (yanlış ama tematik olarak benzeyen makale) tesadüfen 1. sırada kaldı, 2608.09290v2 (doğru makale) 2. sıraya düştü — hakkı yenerek değil, kodun eklenme sırasına bağlı bir tesadüfle.
+
+Bu bir bug mu, düzeltmeli miyiz?
+Hayır, düzeltmeye gerek yok — üç sebeple:
+
+metrics.py'nin recall_at_k fonksiyonu, link bazında dedup yapıp top-k içinde arıyor — 1. mi 2. mi olduğu, top-5/top-10 içindeyse recall@5/recall@10 açısından fark etmiyor. B4-4'te bu soru top-10'da hiç yoktu; şimdi 2. sırada — bu mrr metriğini bir miktar etkiler (1. sırada olsa 1.0, 2. sırada 0.5) ama recall'ı etkilemez.
+RRF'nin literatürdeki tasarımı zaten böyle — iki listede de görünen node'lar doğal olarak daha yüksek toplam skor alır (iki katkı toplanır), sadece tek listede rank-1 olan node'lar prensipte eşit güçte sayılır; hangisinin öne çıkacağı gerçek bir "kalite" farkı değil.
+Bunu "düzeltmek" için makale-seviyesinde agregasyon (chunk skorlarını link'e göre toplama) gibi bir ek katman eklenebilir ama bu C2'nin (reranking) işi — roadmap'te zaten var, dense+sparse'ın kabaca sıraladığı adayları cross-encoder ile ince eleyip sık dokuyacağız. C1'in görevi "doğru makaleyi adaylar arasına sokmak", C2'nin görevi "adaylar arasında en iyisini öne çıkarmak" — bu ayrım roadmap'te zaten net.
+Sonuç — C1 kod olarak doğru çalışıyor, teşhis tamamlandı
+Şimdi anekdot değil, nicel ölçüme geçebiliriz. C1.6'ya geçiyoruz.
+
+C1.6 — B4 setlerini hibrit modda koşmak
+Engineering seti — hibrit, filtreli (B4-4b'nin hibrit karşılığı)
+powershell
+python -m golden_eval.run_eval --golden-set golden_eval/golden_set_engineering.jsonl --esik 0.5 --top-k 10 --hibrit --karsilastir golden_eval/baselines/2026-08-16_b4-4b-v2_baseline.json --baseline-kaydet --etiket c1-engineering-hibrit
+ai_tech seti (109 soru) — hibrit, filtreli (B4-2'nin hibrit karşılığı, regresyon kontrolü)
+powershell
+python -m golden_eval.run_eval --golden-set golden_eval/golden_set.jsonl --esik 0.5 --top-k 10 --hibrit --karsilastir golden_eval/baselines/2026-08-16_b4-2_baseline.json --baseline-kaydet --etiket c1-aitech-hibrit
+İkinci komut kritik — hybrid, dense-only'nin zaten iyi çalıştığı ai_tech'i bozmamalı (regresyon yok mu diye kontrol). Beklentim: engineering'de büyük artış, ai_tech'te ya aynı ya da hafif iyileşme (BM25 sistemde ekstra hiç zarar vermemeli, sadece katkı sağlamalı).
+
+İki komutu sırayla çalıştır (golden_set.jsonl 109 soru olduğu için ikinci komut biraz sürer), tam çıktılarını (özellikle === GENEL === ve --- KARŞILAŞTIRMA --- bölümleri) yapıştır.
+
+
+
+
 Şimdi ne yapıyoruz
 
 B4'ün ölçüm kısmı tamamlandı diyebiliriz. İki seçenek var, sen karar ver:

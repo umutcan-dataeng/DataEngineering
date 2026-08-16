@@ -50,6 +50,23 @@ from llama_index.core.vector_stores.types import (
 from llama_index.vector_stores.postgres import PGVectorStore
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 
+# C1: production'daki (tools.py) hybrid arama mantığını BİREBİR taklit etmek
+# için doğrudan import ediyoruz - kopya kod tutmuyoruz, ikisi senkron kalsın
+# diye. Dosyanın başındaki sys.path.insert zaten backend/ kökünü path'e
+# eklemişti, tools.py oradan görünür.
+import tools as _tools_modul
+
+from tools import _sparse_ara, _rrf_birlestir
+
+# _sparse_ara, tools.py'nin KENDİ pgvector_sorgula'sını (dolayısıyla tools.py'nin
+# PG_BAGLANTI'sını, host="pgvector") kullanıyor. Bu, container-içi doğru ama
+# host'tan (bu script'in genelde çalıştığı yer) "pgvector" hostname'i çözülemez.
+# _PG_BAGLANTI zaten host/container ayrımını doğru yapıyor (yukarıda tanımlı) -
+# tools modülünün bağlantısını bu process içinde SÜREÇ-YEREL olarak override
+# ediyoruz. Bu, sadece bu Python process'ini etkiler - production'daki
+# rag-backend container'ı kendi ayrı process'inde çalışır, dokunulmaz.
+_tools_modul.PG_BAGLANTI = _PG_BAGLANTI
+
 
 # --- Tekil kurulum (modül seviyesinde, her soruda tekrar kurulmasın) ---
 
@@ -130,20 +147,25 @@ def retrieve_et(
     source: str = None,
     top_k: int = 10,
     esik: float = 0.5,
+    hibrit: bool = False,
+    rrf_aday_sayisi: int = 20,
 ) -> tuple[list[str], list[float]]:
     """
-    tools.py'deki makale_ara ile AYNI mantığı uygular (metadata filtresi +
-    max-skor eşiği), ama parametreleri dışarıdan alır. Böylece eşik ve top_k
-    süpürmesi (sweep) yapabiliriz - makale_ara'da bunlar sabit.
+    tools.py'deki makale_ara ile AYNI mantığı uygular, parametreleri dışarıdan
+    alır (eşik/top_k sweep'i mümkün olsun diye).
+
+    hibrit=False (varsayılan): eski davranış, dense-only + max-skor eşiği.
+    hibrit=True: C1 - dense + BM25(tsvector), RRF ile birleştirilir, sıralama
+    RRF'ye göre yapılır ama ELEME hâlâ dense'in kendi cosine skoruna göre
+    (tools.py'deki makale_ara ile AYNI mantık - RRF skoru ile domains.yml
+    eşikleri FARKLI ölçekte, eşik RRF'ye uygulanamaz).
 
     Döndürür: (link_listesi, skor_listesi) - sıralı, chunk seviyesinde.
+    hibrit=True iken skor_listesi RRF skorlarını taşır (loglama/detay amaçlı,
+    eşik karşılaştırmasında kullanılmaz).
     """
     filtreler = []
     if domain:
-        # NOT: domain alanı skaler bir string (liste değil). CONTAINS operatörü
-        # LlamaIndex'te liste-tipi metadata alanları için üretilen SQL koşuluna
-        # dayanıyor ve skaler alanda eşleşmiyor (doğrulandı: domain=None 10 sonuç
-        # dönerken domain='ai_tech' 0 sonuç dönüyordu). EQ (tam eşleşme) doğrusu.
         filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
     if source:
         filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
@@ -152,26 +174,72 @@ def retrieve_et(
         if filtreler else None
     )
 
-    retriever = _index.as_retriever(similarity_top_k=top_k, filters=metadata_filters)
-
-    # Cache'lenmiş embedding'i QueryBundle ile veriyoruz; böylece retriever
-    # kendi içinde tekrar embed API'sine gitmiyor.
     bundle = QueryBundle(query_str=soru, embedding=soru_embed(soru_id, soru))
-    nodes = retriever.retrieve(bundle)
 
-    if not nodes:
+    if not hibrit:
+        retriever = _index.as_retriever(similarity_top_k=top_k, filters=metadata_filters)
+        nodes = retriever.retrieve(bundle)
+
+        if not nodes:
+            return [], []
+
+        en_iyi_skor = max(n.score for n in nodes)
+        if en_iyi_skor < esik:
+            return [], []
+
+        linkler, skorlar = [], []
+        for n in nodes:
+            if n.score < esik:
+                continue
+            linkler.append(n.metadata.get("link"))
+            skorlar.append(round(float(n.score), 4))
+        return linkler, skorlar
+
+    # --- Hibrit yol (C1) ---
+    retriever = _index.as_retriever(similarity_top_k=rrf_aday_sayisi, filters=metadata_filters)
+    dense_nodes = retriever.retrieve(bundle)
+    dense_node_id_sirali = [n.node_id for n in dense_nodes]
+    dense_node_haritasi = {n.node_id: n for n in dense_nodes}
+
+    sparse_node_id_sirali = _sparse_ara(soru, top_k=rrf_aday_sayisi, domain=domain, source=source)
+
+    if not dense_node_id_sirali and not sparse_node_id_sirali:
         return [], []
 
-    en_iyi_skor = max(n.score for n in nodes)
-    if en_iyi_skor < esik:
-        return [], []
+    rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
+    rrf_sirali_id_ler = sorted(rrf_skorlari, key=lambda nid: rrf_skorlari[nid], reverse=True)
+
+    # Sparse-only node'lar için metadata DB'den ayrıca çekilmeli
+    eksik_node_idler = [nid for nid in rrf_sirali_id_ler if nid not in dense_node_haritasi]
+    ek_node_verileri = {}
+    if eksik_node_idler:
+        conn = psycopg2.connect(**_PG_BAGLANTI)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT node_id, metadata_ FROM data_article_embeddings WHERE node_id = ANY(%s)",
+            (eksik_node_idler,),
+        )
+        satirlar = cur.fetchall()
+        cur.close()
+        conn.close()
+        for node_id, metadata in satirlar:
+            ek_node_verileri[node_id] = metadata
 
     linkler, skorlar = [], []
-    for n in nodes:
-        if n.score < esik:
-            continue
-        linkler.append(n.metadata.get("link"))
-        skorlar.append(round(float(n.score), 4))
+    for node_id in rrf_sirali_id_ler[:top_k]:
+        if node_id in dense_node_haritasi:
+            node = dense_node_haritasi[node_id]
+            # tools.py'deki makale_ara ile AYNI mantık: skor None İSE de ele.
+            # Önceki hali (None ise geçir) production'la ters yönde çalışıyordu.
+            if node.score is None or node.score < esik:
+                continue
+            linkler.append(node.metadata.get("link"))
+            skorlar.append(round(float(rrf_skorlari[node_id]), 6))
+        else:
+            meta = ek_node_verileri.get(node_id) or {}
+            linkler.append(meta.get("link"))
+            skorlar.append(round(float(rrf_skorlari[node_id]), 6))
+
     return linkler, skorlar
 
 
@@ -196,6 +264,7 @@ def golden_set_kostur(
     esik: float = 0.5,
     ilerleme: bool = True,
     domain_filtresi_uygula: bool = True,
+    hibrit: bool = False,
 ) -> list[dict]:
     """
     Her soruyu retrieve edip sonucu metrics.py'nin beklediği şekle getirir.
@@ -203,10 +272,10 @@ def golden_set_kostur(
     domain_filtresi_uygula=False: golden set kayıtlarındaki 'domain' alanı
     YOK SAYILIR, filtresiz (karma korpus) retrieval yapılır.
 
-    NEDEN GEREKLİ (B4): golden set A0'da SADECE ai_tech varken donduruldu,
-    109 kaydın 109'u da domain='ai_tech' (doğrulandı). Bu bayrak olmadan
-    run_eval.py HER ZAMAN otomatik olarak ai_tech'e filtrelenmiş çalışır -
-    engineering korpusa girmiş olsa bile hiç görünmez.
+    hibrit=True (C1): dense + BM25/RRF. B4-4'te dense-only'nin özel terim
+    içeren sorularda çöktüğü ölçüldü (engineering recall@5 ~0.067) - bu
+    bayrak, aynı golden set'leri hibrit modda koşup öncesi/sonrasını
+    karşılaştırmayı sağlıyor.
     """
     sonuclar = []
     toplam = len(kayitlar)
@@ -217,6 +286,7 @@ def golden_set_kostur(
             domain=(kayit.get("domain") if domain_filtresi_uygula else None),
             top_k=top_k,
             esik=esik,
+            hibrit=hibrit,
         )
         sonuclar.append({
             "id": kayit["id"],

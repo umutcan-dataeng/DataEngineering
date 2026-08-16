@@ -103,6 +103,8 @@ def main():
                         "filtresiz/karma korpus retrieval yapar (B4-0, B4-1 için)")
     p.add_argument("--etiket", default=None,
                    help="Baseline dosya adına eklenir (örn. b4-0)")
+    p.add_argument("--hibrit", action="store_true",
+                   help="C1: dense + BM25/RRF hibrit arama. Verilmezse dense-only (eski davranış).")
     p.add_argument("--gate", type=float, default=None,
                    help=f"{ANA_METRIK} bu değerin altındaysa exit code 1")
     p.add_argument("--detay", action="store_true", help="Başarısız soruları listele")
@@ -114,6 +116,7 @@ def main():
     sonuclar = golden_set_kostur(
         kayitlar, top_k=args.top_k, esik=args.esik,
         domain_filtresi_uygula=not args.domain_filtresiz,
+        hibrit=args.hibrit,
     )
     tip_bazli, ozet = rapor_uret(sonuclar)
 
@@ -143,7 +146,7 @@ def main():
         "esik": args.esik,
         "domain_filtresi_uygula": not args.domain_filtresiz,
         "chunking": "SentenceSplitter(1024/2048, 200) - karma (news/full_paper)",
-        "retrieval": "dense-only",
+        "retrieval": "hybrid (dense+BM25, RRF k=60)" if args.hibrit else "dense-only",
         "golden_set_soru_sayisi": len(kayitlar),
     }
 

@@ -1,3 +1,75 @@
+1. Üç kavram — sırayla, örneklerle
+Cosine similarity / dense embedding (şu anki sistemin tamamı bu)
+
+Her metin (soru ya da chunk), gemini-embedding-001 tarafından 3072 boyutlu bir sayı listesine çevriliyor — buna vektör deniyor. Bunu şöyle düşün: her metin, 3072 boyutlu bir uzayda tek bir nokta. İki metin anlamca yakınsa, bu iki nokta uzayda birbirine yakın duruyor.
+
+Cosine similarity, iki vektör arasındaki açıyı ölçüyor (mesafeyi değil, açıyı — bu önemli, çünkü metnin uzunluğundan etkilenmiyor). Açı küçükse (vektörler aynı yöne bakıyorsa) skor 1'e yakın, açı büyükse (dik ya da ters yöne bakıyorsa) skor 0'a ya da negatife yakın.
+
+"AI agent güvenliği" sorusu     → vektör A
+"agentic coding güvenlik açığı" chunk'ı → vektör B (anlamca yakın → yüksek skor, örn. 0.75)
+"kuantum bilgisayar hata düzeltme" chunk'ı → vektör C (anlamca uzak → düşük skor, örn. 0.15)
+
+Güçlü yanı: eş anlamlı kelimeleri, parafrazları yakalar — "araba" ile "otomobil" arasında kelime ortaklığı yok ama embedding ikisini yakın koyar.
+
+Zayıf yanı — B4-4'te bizzat gördüğün şey: embedding "genel konuyu" anlar ama özel isimleri, tam terimleri ayırt etmekte zayıf. "OpenCodeReview sisteminde kullanılan üç yöntem" sorusu, embedding uzayında "LLM tabanlı kod inceleme" temalı her chunk'a benzer mesafede duruyor — çünkü embedding "OpenCodeReview" kelimesinin tam olarak o makaleye özgü olduğunu, genel temadan ayrı bir sinyal olduğunu yeterince güçlü yakalayamıyor.
+
+BM25 / tsvector (sparse arama) — eklemek istediğimiz şey
+
+Bu, embedding'in tam tersi bir mantık: anlamı anlamaz, kelimeleri sayar. PostgreSQL'in kendi özelliği (tsvector), bir metni "hangi kelimeler geçiyor, kaç kere geçiyor" diye bir indekse çeviriyor — tıpkı bir kitabın sonundaki dizin gibi.
+
+BM25 (bu indeksin üstünde çalışan sıralama formülü) şu mantıkla puan veriyor:
+
+Sorgudaki kelime, chunk'ta kaç kere geçiyor (çok geçmesi iyi, ama aşırı tekrar da "spam" sayılıp cezalandırılır).
+O kelime ne kadar nadir? "sistemin" gibi her yerde geçen bir kelime az puan verir, "OpenCodeReview" gibi nadir bir kelime (sadece bir makalede geçiyor) çok puan verir.
+
+Somut örnek — senin verinle:
+
+Sorgu: "OpenCodeReview sisteminde deterministik davranış"
+
+BM25 puanlaması:
+  chunk_A (gerçekten OpenCodeReview makalesi, "OpenCodeReview" kelimesi 4 kere geçiyor)
+    → ÇOK YÜKSEK puan (nadir kelime + yüksek tekrar)
+  chunk_B (başka bir LLM code review makalesi, "OpenCodeReview" hiç geçmiyor)
+    → SIFIRA yakın puan (kelime hiç yok)
+
+BM25, embedding'in kaçırdığı tam bu ayrımı kesin olarak yapıyor — "OpenCodeReview" kelimesi geçiyorsa buluyor, geçmiyorsa bulmuyor, arada kalmıyor.
+
+Zayıf yanı: eş anlamlıyı, parafrazı yakalayamaz. "Araba" ile "otomobil" arasında BM25 için hiçbir ortaklık yok, ikisi tamamen farklı kelime.
+
+RRF (Reciprocal Rank Fusion) — ikisini birleştiren yöntem
+
+Dense (embedding) skoru 0-1 arası bir cosine değeri, BM25 skoru ise 0'dan onlarca sayıya kadar gidebilen farklı bir ölçek. Bu ikisini doğrudan toplayamazsın — elmayla armut toplamak gibi.
+
+RRF'nin çözümü zekice basit: skorları değil, sıraları kullanıyor. "Bu chunk dense aramada kaçıncı sıradaydı, BM25 aramasında kaçıncı sıradaydı" diye bakıp, sıraya göre puan veriyor:
+
+RRF_puanı(chunk) = 1 / (60 + dense_sırası) + 1 / (60 + bm25_sırası)
+
+60 sabit bir düzeltme sayısı (araştırmalarda standartlaşmış, roadmap'in de zaten yazdığı k=60).
+
+Somut hesap — "OpenCodeReview" sorusu için:
+
+chunk_A (doğru makale):
+  dense'te 7. sırada (embedding kısmen buluyor ama emin değil)
+  BM25'te 1. sırada (kelime tam eşleşiyor)
+  RRF = 1/(60+7) + 1/(60+1) = 0.0149 + 0.0164 = 0.0313
+
+chunk_B (yanlış ama tematik benzer makale):
+  dense'te 1. sırada (embedding "genel tema" olarak en yakın sanıyor)
+  BM25'te hiç yok (kelime hiç geçmiyor → listede yok sayılır)
+  RRF = 1/(60+1) + 0 = 0.0164
+
+Sonuç: chunk_A (doğru) 0.0313 > chunk_B (yanlış) 0.0164 — RRF doğru makaleyi öne çıkarıyor, oysa dense-only arama chunk_B'yi 1. sıraya koyuyordu. Bu tam olar
+
+
+
+
+
+
+
+
+
+
+
 # Bulgular ve Düzeltilecekler
 
 _Tarih: 2026-08-03 · Branch: `umutcanokumus-patch-1` · **Hiçbiri uygulanmadı, sadece kayıt.**_
