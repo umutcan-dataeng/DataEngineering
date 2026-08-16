@@ -1,0 +1,32 @@
+{
+  "tarih": "2026-08-17T01:03:02",
+  "konfigurasyon": {
+    "embed_model": "gemini-embedding-001",
+    "embed_dim": 3072,
+    "vector_table": "article_embeddings",
+    "top_k": 10,
+    "esik": 0.5,
+    "domain_filtresi_uygula": true,
+    "chunking": "SentenceSplitter(1024/2048, 200) - karma (news/full_paper)",
+    "retrieval": "hybrid (dense+BM25, RRF k=60)",
+    "golden_set_soru_sayisi": 40
+  },
+  "metrikler": {
+    "mrr": 0.3479,
+    "recall@3": 0.5095,
+    "precision@3": 0.2286,
+    "hit@3": 0.5429,
+    "ndcg@3": 0.3653,
+    "recall@5": 0.5381,
+    "precision@5": 0.19,
+    "hit@5": 0.5714,
+    "ndcg@5": 0.3763,
+    "recall@10": 0.5667,
+    "precision@10": 0.1922,
+    "hit@10": 0.6,
+    "ndcg@10": 0.3858,
+    "bos_donme_orani": 0.0,
+    "soru_sayisi": 40,
+    "pozitif_soru_sayisi": 35
+  }
+}

@@ -88,6 +88,17 @@ class Domain(BaseModel):
                      "eşiği. Global main.py sabiti yerine buradan okunur. Yeni domain "
                      "eklenip unutulursa 0.5'e (eski davranış) düşer, hata fırlatmaz.",
     )
+    hibrit_kullan: bool = Field(
+        default=False,
+        description="Faz C1'de kalibre edildi: BM25/RRF hibrit arama her domain'de "
+                     "iyileşme getirmiyor. engineering'de (yoğun teknik terminoloji, "
+                     "'OpenCodeReview' gibi özgün terimler) recall@5'i ~5 kat artırdı "
+                     "(0.10 -> 0.54); ai_tech'te (kısa/yoğun-tekrarlı haber korpusu, "
+                     "aynı olayın onlarca makalesi) tam tersi etki yaptı, mrr -0.16 "
+                     "düştü - RRF'nin beraberlik (tie) davranışı, dense'in zaten net "
+                     "olan sıralamasını bulandırdı. Varsayılan False: yeni bir domain "
+                     "eklenip bu alan unutulursa güvenli (dense-only) tarafa düşer.",
+    )
     sources: list[Source] = Field(..., min_length=1, description="En az bir kaynak zorunlu")
 
 class DomainsConfig(BaseModel):

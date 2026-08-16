@@ -56,16 +56,16 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 # eklemişti, tools.py oradan görünür.
 import tools as _tools_modul
 
-from tools import _sparse_ara, _rrf_birlestir
+from tools import _sparse_ara, _rrf_birlestir, domain_hibrit_ayarini_getir, domain_esiklerini_yukle
 
-# _sparse_ara, tools.py'nin KENDİ pgvector_sorgula'sını (dolayısıyla tools.py'nin
-# PG_BAGLANTI'sını, host="pgvector") kullanıyor. Bu, container-içi doğru ama
-# host'tan (bu script'in genelde çalıştığı yer) "pgvector" hostname'i çözülemez.
-# _PG_BAGLANTI zaten host/container ayrımını doğru yapıyor (yukarıda tanımlı) -
-# tools modülünün bağlantısını bu process içinde SÜREÇ-YEREL olarak override
-# ediyoruz. Bu, sadece bu Python process'ini etkiler - production'daki
-# rag-backend container'ı kendi ayrı process'inde çalışır, dokunulmaz.
 _tools_modul.PG_BAGLANTI = _PG_BAGLANTI
+
+# main.py'nin startup event'i domain_esiklerini_yukle()'yi çağırıp
+# _domain_hibrit_cache/_domain_esikleri_cache'i doldurur - bu script main.py'yi
+# import ETMEDİĞİ için (tasarım gereği) o cache boş kalır. Burada MANUEL olarak
+# bir kez çağırıyoruz ki domain_hibrit_ayarini_getir() production'daki gerçek
+# domains.yml değerlerini (hibrit_kullan) görsün, VARSAYILAN_HIBRIT'e düşmesin.
+domain_esiklerini_yukle()
 
 
 # --- Tekil kurulum (modül seviyesinde, her soruda tekrar kurulmasın) ---
@@ -147,23 +147,24 @@ def retrieve_et(
     source: str = None,
     top_k: int = 10,
     esik: float = 0.5,
-    hibrit: bool = False,
+    hibrit: bool | None = False,
     rrf_aday_sayisi: int = 20,
 ) -> tuple[list[str], list[float]]:
     """
     tools.py'deki makale_ara ile AYNI mantığı uygular, parametreleri dışarıdan
     alır (eşik/top_k sweep'i mümkün olsun diye).
 
-    hibrit=False (varsayılan): eski davranış, dense-only + max-skor eşiği.
-    hibrit=True: C1 - dense + BM25(tsvector), RRF ile birleştirilir, sıralama
-    RRF'ye göre yapılır ama ELEME hâlâ dense'in kendi cosine skoruna göre
-    (tools.py'deki makale_ara ile AYNI mantık - RRF skoru ile domains.yml
-    eşikleri FARKLI ölçekte, eşik RRF'ye uygulanamaz).
-
-    Döndürür: (link_listesi, skor_listesi) - sıralı, chunk seviyesinde.
-    hibrit=True iken skor_listesi RRF skorlarını taşır (loglama/detay amaçlı,
-    eşik karşılaştırmasında kullanılmaz).
+    hibrit=False: dense-only (eski davranış, tüm sorularda).
+    hibrit=True: hibrit (dense+BM25/RRF), tüm sorularda ZORLA.
+    hibrit=None: C1 - OTOMATİK. tools.py'deki makale_ara ile BİREBİR aynı karar:
+    domain_hibrit_ayarini_getir(domain) çağrılır - domains.yml'de o domain
+    hibrit_kullan=true ise hibrit, değilse (ya da domain verilmemişse) dense-only.
+    Karma/production-taklidi koşumlar (örn. hem ai_tech hem engineering içeren
+    bir golden set) için doğru mod budur.
     """
+    if hibrit is None:
+        hibrit = domain_hibrit_ayarini_getir(domain) if domain else False
+
     filtreler = []
     if domain:
         filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
@@ -264,7 +265,7 @@ def golden_set_kostur(
     esik: float = 0.5,
     ilerleme: bool = True,
     domain_filtresi_uygula: bool = True,
-    hibrit: bool = False,
+    hibrit: bool | None = False,
 ) -> list[dict]:
     """
     Her soruyu retrieve edip sonucu metrics.py'nin beklediği şekle getirir.

@@ -2,7 +2,7 @@
 
 Makale toplama → dönüştürme → embedding → RAG (soru-cevap) uçtan uca veri mühendisliği projesi.
 
-İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş bir **golden set** ile ölçülür, retrieval eşiği domain bazında kalibre edilir. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı bir admin panelinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
+İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş **golden set**'lerle ölçülür; retrieval eşiği ve **hibrit arama** (dense + BM25/RRF) domain bazında kalibre edilir. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı bir admin panelinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
 
 ---
 
@@ -31,6 +31,8 @@ daily_article_counts ──► Power BI (article_pipeline_dashboard.pbix)
 
 pgvector (articles_vectordb) ──► rag_webapp
    ├─ data_article_embeddings   # chunk + vektör (LlamaIndex yönetir)
+   │    └─ text_search tsvector (GENERATED ALWAYS ... STORED) + GIN index
+   │       ↳ C1 hybrid search: dense (pgvector) + BM25 (tsvector) → RRF (k=60)
    ├─ conversations / messages  # kalıcı sohbet geçmişi, kaynaklar, araçlar, geri bildirim
    ├─ genel_cache               # özet cache'i
    ├─ gunluk_kullanim           # webapp'in günlük istek + token sayacı
@@ -80,12 +82,14 @@ ArticlesPipeline/
 │   │   ├── domain_schema.py  # domains.yml pydantic şeması (kaydetme anında doğrulama)
 │   │   ├── domain_example.yml# domains.yml referans örneği (production'a bağlı değil)
 │   │   ├── golden_eval/      # retrieval kalite ölçümü (golden set, metrikler, eşik sweep)
-│   │   │   ├── golden_set.jsonl        # 109 elle etiketli soru (dondurulmuş)
+│   │   │   ├── golden_set.jsonl              # 109 elle etiketli soru, ai_tech (dondurulmuş)
+│   │   │   ├── golden_set_engineering.jsonl  # 40 elle etiketli soru, engineering (dondurulmuş)
 │   │   │   ├── metrics.py              # MRR / recall / precision / hit / nDCG — saf fonksiyonlar
 │   │   │   ├── retriever_runner.py     # golden set'i gerçek pgvector index'inde koşturur
 │   │   │   ├── run_eval.py             # CLI: rapor + baseline yaz/karşılaştır/gate
 │   │   │   ├── esik_sweep.py           # eşik adaylarını tek retrieval ile karşılaştırır
 │   │   │   ├── soru_uret.py            # golden set TASLAĞI üretir (elle gözden geçirilir)
+│   │   │   ├── kontaminasyon_analizi.py# domain filtresizken kaç sonuç yanlış domain'den geliyor
 │   │   │   └── baselines/              # dondurulmuş metrik anlık görüntüleri
 │   │   ├── requirements.txt
 │   │   ├── Dockerfile
@@ -133,14 +137,15 @@ Ek bağımlılıklar `_PIP_ADDITIONAL_REQUIREMENTS` ile konteyner başlangıcın
 **`embed_ve_kaydet`:** Databricks'ten `full_text` dolu makaleleri çeker ve pgvector'a yazar. Sadece bir "yeni makale var mı" döngüsü değil; üç ayrı kısıtı birden yönetir:
 
 - **İçerik farkında idempotency.** "Link zaten var mı" değil, "bu link **şu anki içerikle** ve **tam olarak** mı embed edilmiş" sorusuna bakılır. Karşılaştırma `content_hash` üzerinden yapılır (dbt'deki `sha2(...)` ile aynı mantık, Python'da üretilir). İçerik değiştiyse ya da kayıt **kısmi** kaldıysa (bir 429 yüzünden yarıda kesilmiş: `COUNT(*) != MAX(toplam_chunk)`) eski chunk'lar silinip makale baştan işlenir.
-- **`doc_type`'a göre chunking politikası.** `abstract_only` → hiç bölünmez (tek chunk). `news` → `SentenceSplitter(1024, 200)` (A0 baseline'ı bu ayarla ölçüldü). `full_paper` → `SentenceSplitter(2048, 200)`; RPD darboğazı yüzünden (her chunk bir istek) makale başına chunk sayısını yarıya indirir. Makale başına üst sınır **50 chunk**.
-- **Kota koruması.** TPM için **kayan pencere** (son 60sn'de gerçekten gönderilen token; sabit pencere Gemini'nin rolling penceresiyle hizalanmıyordu), güvenli sınır 15.000 token. Alt gruplar hem token hem chunk sayısıyla sınırlı (≤6 chunk). RPD sayacı `gemini_kota_kullanim` tablosunda **kalıcı** tutulur (Pasifik günü); 800/1000'e ulaşınca iş hata vermeden durur, kalan makaleler idempotency sayesinde ertesi gün kaldığı yerden devam eder. 429'larda Gemini'nin önerdiği `retry in Xs` süresi okunur, günlük kota tükendiyse beklemek yerine iş tamamen durdurulur.
+- **`doc_type`'a göre chunking politikası.** `abstract_only` → hiç bölünmez (tek chunk). `news` → `SentenceSplitter(1024, 200)` (A0 baseline'ı bu ayarla ölçüldü). `full_paper` → **`SentenceSplitter(1024, 200)`** — yani artık haberle aynı boyut. Önceden 2048'di (RPD tasarrufu için, retrieval kalitesi ölçülmeden seçilmişti); B4-4 ölçümünde engineering (full_paper) golden set'inde recall@5 = 0.067 çıktı, dönen chunk skorları 0.55–0.68 aralığında sıkışmıştı: 2048 token'lık chunk makalenin yöntem + deney + sonuç bölümlerini tek vektörde seyreltiyordu. 1024 daha keskin/dar bir embedding verdi ama tek başına yetmedi — asıl çözüm C1 hybrid search oldu (aşağıda). chunk_size yarıya inince makale başına chunk sayısı ~2 katına çıktığı için makale başına üst sınır 50'den **120 chunk**'a yükseltildi.
+- **Kota koruması.** TPM için **kayan pencere** (son 60sn'de gerçekten gönderilen token; sabit pencere Gemini'nin rolling penceresiyle hizalanmıyordu), güvenli sınır **500.000 token**. Alt gruplar hem token hem chunk sayısıyla sınırlı (**≤20 chunk**, `embed_batch_size=20` ile hizalı). RPD sayacı `gemini_kota_kullanim` tablosunda **kalıcı** tutulur (Pasifik günü); güvenli sınır **50.000 istek/gün**'e ulaşınca iş hata vermeden durur, kalan makaleler idempotency sayesinde ertesi gün kaldığı yerden devam eder. Bu iki sınır, ücretli (paid tier) embedding anahtarına geçtikten sonra yukarı çekildi — gerçek limit artık pratikte darboğaz değil, sabitler kaçak bir döngüye karşı emniyet supabı görevinde. 429'larda Gemini'nin önerdiği `retry in Xs` süresi okunur, günlük kota tükendiyse beklemek yerine iş tamamen durdurulur.
+- **Elle üretilen node'da `ref_doc_id`.** `abstract_only` tek chunk olarak elle `TextNode` ile üretiliyor; bu yolda `NodeRelationship.SOURCE` ilişkisi **manuel kurulur** (`document.as_related_node_info()`) ve metadata `dict(document.metadata)` ile **kopyalanır**. İlişki kurulmazsa `node.ref_doc_id` `None` kalıyor, pgvector'a `ref_doc_id` NULL yazılıyor ve dedup haritası (`metadata_->>'ref_doc_id'`) makaleyi hiç göremediği için makale **her DAG çalışmasında yeniden embed ediliyordu** — kalıcı bir RPD sızıntısı. Metadata kopyalanmazsa da `ChunkSirasiEkle`'nin node'a yazdığı `chunk_index`, aynı dict referansı üzerinden `document.metadata`'yı mutate ediyordu. `ChunkSirasiEkle` ayrıca ikinci savunma katmanı olarak `ref_doc_id or node_id` ile gruplar.
 
 `full_paper` makaleler **tek tek**, `news`/`abstract_only` **5'li gruplar** halinde işlenir. Her chunk'a `chunk_index` / `toplam_chunk` / `content_hash` / `embed_model_version` / `source_type` / `doc_type` / `extra` metadata'sı yazılır. Çalışma sonunda Python sayacına değil **pgvector'un gerçek durumuna** bakan bir özet rapor basılır: tam / kısmi / hiç işlenemeyen makale sayıları.
 
 `backfill_metadata_a1_dag.py` bu metadata alanlarını, alanlar eklenmeden önce embed edilmiş eski satırlara geriye dönük dolduran **tek seferlik** bir scripttir — DAG olarak zamanlanmaz, elle çalıştırılır.
 
-Gerekli Airflow **Variable**'ları: `gemini_api_key`, `databricks_token`, `gmail_app_password`. Gerekli **connection**: `databricks_default`.
+Gerekli Airflow **Variable**'ları: `gemini_api_key`, `databricks_token`, `gmail_app_password`. Gerekli **connection**: `databricks_default`. `gemini_api_key`, **yalnızca embedding** için kullanılan ücretli anahtardır — webapp'in LLM anahtarıyla aynı olmak zorunda değildir, ayrıntı için aşağıdaki "İki ayrı Gemini anahtarı" başlığı.
 
 ### dbt
 
@@ -165,7 +170,7 @@ Testler pipeline'da ayrı bir task olarak çalışır; başarısız olursa embed
 
 | Tool | İş |
 |---|---|
-| `makale_ara` | Anlam bazlı arama (`similarity_top_k=8`). Skor eşiği **domain'e göre** okunur (`domains.yml` → `esik`, tanımsızsa 0.5). `domain` / `source` filtreleri LlamaIndex `MetadataFilters` (`CONTAINS`, `AND`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez |
+| `makale_ara` | Konu bazlı arama. Domain'e göre **dense-only** ya da **hibrit (dense + BM25/RRF)** çalışır (aşağıdaki C1 başlığı); her iki yolda da 20 aday çekilir, eşikten geçen ilk **8**'i döner. Skor eşiği **domain'e göre** okunur (`domains.yml` → `esik`, tanımsızsa 0.5). `domain` (`EQ`) / `source` (`CONTAINS`) filtreleri LlamaIndex `MetadataFilters` (`AND`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez |
 | `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri |
 | `makale_sayisi` | Kriterlere uyan makale sayısı (tarih, domain, source, konu) |
 | `makaleleri_ozetle` | Hiyerarşik özet (chunk → makale); ≤20 makalede tam güç, üstünde hafif mod; sonuçlar `genel_cache`'te saklanır |
@@ -218,6 +223,41 @@ Cevapla birlikte hangi tool'ların çalıştığı da (`kullanilan_toollar`) dö
 
 **`kullanici_talimati`:** Kullanıcının üslup/format tercihi (maks. 300 karakter) sistem prompt'una eklenir; çekirdek grounding kurallarını geçersiz kılamayacağı prompt'ta açıkça belirtilir.
 
+#### Hibrit arama — BM25/tsvector + RRF (Faz C1)
+
+Dense (embedding) arama tek başına yetmiyordu: B4-4 ölçümünde engineering golden set'inde recall@5 = 0.10'da kaldı. Sebep embedding'in doğası — "genel temayı" yakalıyor ama `OpenCodeReview`, `N2NMatcher` gibi **korpusa özgü özel isimleri** ayırt edemiyor; o terimi içeren makale ile aynı temadaki onlarca makale vektör uzayında neredeyse eşit uzaklıkta duruyor. BM25 bunun tam tersi: anlamı bilmez, nadir kelimeyi kesin eşleştirir.
+
+**Şema.** `data_article_embeddings` tablosuna `text_search` adlı bir `tsvector` sütunu eklendi — `GENERATED ALWAYS AS (to_tsvector('english', text)) STORED`, yani `text` her değiştiğinde PostgreSQL tarafından otomatik hesaplanır (trigger/manuel `UPDATE` yok) — üstüne bir **GIN** index kuruldu. Migrasyon `tools.py` → `SEMA_SQL` içinde bir `DO $$` bloğuyla sarılıdır: bu tabloyu `init.sql` değil **LlamaIndex** oluşturur, dolayısıyla migrasyon çalıştığı anda tablo henüz var olmayabilir (ilk kurulumda embed DAG'ı hiç koşmamışsa). Blok tablonun ve sütunun varlığını kontrol eder; yoksa sessizce atlar, tablo oluştuktan sonraki ilk açılışta kendiliğinden tamamlanır. `'english'` konfigürasyonu bilinçli: korpus (haber + arXiv) İngilizce, sorular Türkçe olsa da ayırt edici terimler orijinal halinde geçiyor.
+
+**Fonksiyonlar (`tools.py`)**
+
+| Fonksiyon | İş |
+|---|---|
+| `_tsquery_or_olustur` | Sorgudaki kelimeleri `\w+` ile ayıklayıp **OR (`\|`)** ile birleştirir. `plainto_tsquery` kullanılmıyor: o tüm kelimeleri AND'liyor ve Türkçe sorgu + İngilizce korpus kombinasyonunda tek bir Türkçe kelime ("davranış") bile tüm sorguyu **sessizce sıfır sonuca** düşürüyordu (canlıda doğrulandı). OR'da yalnızca gerçekten eşleşen terimler katkı verir; `ts_rank_cd` zaten daha çok kelime eşleşeni yukarı taşıdığı için ayrım gücü kaybolmaz. Yalnızca alfanümerik kelime alındığı için tsquery operatörleri (`&`, `\|`, `!`, `:`, `*`) kullanıcı girdisinden sızamaz |
+| `_sparse_ara` | `ts_rank_cd` + GIN index üzerinden BM25 tipi arama; `domain` / `source` filtrelerini SQL tarafında uygular, sıralı `node_id` listesi döner |
+| `_rrf_birlestir` | Reciprocal Rank Fusion, **k = 60**. Skorları değil **sıraları** toplar (`1/(k+sıra)`) — cosine (0–1) ile `ts_rank_cd` (farklı, sınırsız ölçek) doğrudan toplanamaz |
+| `domain_hibrit_ayarini_getir` | `domains.yml` → `hibrit_kullan` bayrağını okur; domain yoksa/bilinmiyorsa `False` |
+
+**Neden domain bazlı?** Hibrit her yerde kazandırmıyor, ölçüldü:
+
+| Golden set | dense-only | hibrit (zorla) |
+|---|---|---|
+| `golden_set_engineering.jsonl` (40 soru) | recall@5 **0.1000**, MRR 0.1343 | recall@5 **0.5381**, MRR 0.3479 |
+| `golden_set.jsonl` (109 soru, ai_tech) | recall@5 **0.9787**, MRR **0.9184** | recall@5 0.9043, MRR 0.7560 |
+
+engineering'de recall@5 ~5 katına çıktı; ai_tech'te MRR **0.16 düştü**. ai_tech korpusu kısa ve yoğun-tekrarlı (aynı olayın onlarca haberi) — RRF'nin beraberlik davranışı dense'in zaten net olan sıralamasını bulandırıyor. Bu yüzden karar tek bir global bayrak değil, **domain başına** `domains.yml`'den okunuyor: engineering `hibrit_kullan: true`, ai_tech `false`. Agent bir domain seçmediyse (`domain=None`, karma/filtresiz arama) her zaman **dense-only** — karma korpusta hangi domain'in fayda göreceği belirsiz olduğu için güvenli varsayılan.
+
+**Eşik nasıl uygulanıyor?** RRF skoru (~0.03) ile cosine skoru (0.5–0.7) tamamen farklı ölçekler; `domains.yml`'deki `esik` değerleri cosine için kalibre edildi. Bu yüzden eşik **yalnızca dense skoruna** uygulanır, RRF sadece **sıralama** için kullanılır — eleme için değil. Sparse-only bulunan bir node'un cosine skoru bilinmediği için elenmez (kesin kelime eşleşmesi zaten güçlü bir sinyaldir); bu node'ların metadata'sı `data_article_embeddings`'ten ayrıca çekilir.
+
+**İki ayrı Gemini anahtarı:** Sistem iki farklı API anahtarı kullanır ve bunlar bilinçli olarak ayrıdır:
+
+| Anahtar | Nerede | Ne için |
+|---|---|---|
+| `GEMINI_API_KEY` | DAG (`embed_ve_kaydet`, Airflow Variable `gemini_api_key`), backend'de `Settings.embed_model` ve `golden_eval` | **Sadece embedding.** Ücretli (paid tier) — RPD/TPM darboğazı burada yaşandığı için yükseltildi |
+| `GEMINI_LLM_API_KEY` | Backend `Settings.llm` (agent, özetleme, `doğrula`) | **Sadece LLM/agent çağrıları.** Ücretsiz (free tier) anahtar; cevap üretimi ücretli embedding kotasını yemesin diye ayrıldı |
+
+`main.py` her ikisini de `config.py`'den okur (`config.GEMINI_API_KEY` / `config.GEMINI_LLM_API_KEY`), doğrudan `os.getenv` çağırmaz. `config.py`'de `GEMINI_LLM_API_KEY = os.getenv("GEMINI_LLM_API_KEY") or GEMINI_API_KEY` — yani `.env`'de ikinci anahtar tanımlanmazsa sistem tek anahtarla eskisi gibi çalışmaya devam eder (geriye uyumlu).
+
 **Şema migrasyonu:** `tools.py` içindeki `SEMA_SQL` tüm tabloları ve sonradan eklenen sütunları `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` ile tanımlar. `migrasyonlari_calistir()` uygulama açılışında (`@app.on_event("startup")`) çalışır — yeni bir sütun/tablo için elle `psql` komutu çalıştırmaya gerek yoktur.
 
 **Yapılandırma (`config.py`):** Backend'in tüm ortam değişkenleri tek bir modülde toplanır; `main.py` ve `tools.py` doğrudan `os.getenv` çağırmaz, `config`'ten okur. pgvector bağlantısı (`PG_BAGLANTI`), Gemini model/boyut/kota ayarları, admin token süresi, Databricks host/token, `domains.yml` yolu, CORS listesi ve vektör tablosu adı buradan gelir. Varsayılanlar koda gömülüdür, `.env` ile ezilir.
@@ -226,14 +266,15 @@ Cevapla birlikte hangi tool'ların çalıştığı da (`kullanilan_toollar`) dö
 
 **Eşzamanlı kullanıcı izolasyonu:** Aktif sohbetin kimliği modül seviyesinde global bir değişkende değil, `contextvars.ContextVar` içinde tutulur (`tools.py` → `_aktif_conversation_id`). Her istek kendi bağlamını gördüğü için, eşzamanlı iki kullanıcının `oncul_kaynagi_ozetle` çağrıları birbirinin kaynak listesini görmez. `doğrula` komutunun kullandığı bağlam ve son cevap depoları da `conversation_id` anahtarlıdır.
 
-**`domains.yml` şeması (`domain_schema.py`):** Admin panelinden kaydedilen YAML, Databricks'e yazılmadan önce pydantic ile doğrulanır — daha önce yalnızca sözdizimi (`yaml.safe_load`) kontrol ediliyordu, yanlış alan adı veya geçersiz `type` sessizce kaydediliyordu. Her kaynak tipinin kendi zorunlu alanı vardır: `rss_scrape` → `content_container_class`, `arxiv_api` → `arxiv_category`. Böylece hatalı bir kaynak, ingestion saatler sonra Databricks'te patladığında değil, kaydedilirken anında reddedilir. Her domain ayrıca kalibre edilmiş bir `esik` (0.0–1.0, varsayılan 0.5) taşır.
+**`domains.yml` şeması (`domain_schema.py`):** Admin panelinden kaydedilen YAML, Databricks'e yazılmadan önce pydantic ile doğrulanır — daha önce yalnızca sözdizimi (`yaml.safe_load`) kontrol ediliyordu, yanlış alan adı veya geçersiz `type` sessizce kaydediliyordu. Her kaynak tipinin kendi zorunlu alanı vardır: `rss_scrape` → `content_container_class`, `arxiv_api` → `arxiv_category`. Böylece hatalı bir kaynak, ingestion saatler sonra Databricks'te patladığında değil, kaydedilirken anında reddedilir. Her domain ayrıca iki kalibrasyon alanı taşır: `esik` (retrieval skor eşiği, 0.0–1.0, varsayılan 0.5 — Faz A3) ve `hibrit_kullan` (BM25/RRF hibrit arama açık mı, varsayılan `false` — Faz C1). İkisinin de varsayılanı var: yeni bir domain eklenip alanlar unutulursa şema hata fırlatmaz, güvenli/eski davranışa düşer.
 
 ```yaml
 schema_version: 1
 domains:
   - name: ai_tech
     display_name: "AI & Teknoloji"
-    esik: 0.5
+    esik: 0.6
+    hibrit_kullan: false      # kısa/tekrarlı haber korpusu — hibrit MRR'yi düşürüyor
     sources:
       - name: techcrunch_ai
         type: rss_scrape
@@ -245,15 +286,29 @@ domains:
         url: "http://export.arxiv.org/api/query"
         arxiv_category: "cs.SE"
         max_sonuc: 50
+
+  - name: engineering
+    display_name: "Mühendislik"
+    esik: 0.5
+    hibrit_kullan: true       # yoğun teknik terminoloji — BM25 kesin terim eşleşmesi şart
+    sources:
+      - name: arxiv_cs_se
+        type: arxiv_api
+        url: "http://export.arxiv.org/api/query"
+        arxiv_category: "cs.SE"
 ```
 
-Domain eşikleri uygulama açılışında **bir kez** okunur (`domain_esiklerini_yukle()`) — her `makale_ara` çağrısında Databricks'e HTTP isteği atmamak için. Panelden `domains.yml` güncellenirse yeni eşiğin devreye girmesi için `docker compose restart rag-backend` gerekir.
+> Yukarıdaki değerler **şema örneğidir**. Gerçek `domains.yml` Databricks Volume'de durur, bu repoda kopyası yoktur — production'daki güncel `esik` / `hibrit_kullan` değerleri admin panelinin **Domains** sekmesinden teyit edilmelidir. `hibrit_kullan` değerleri (engineering `true`, ai_tech `false`) C1 ölçümleriyle ve `tools.py`/`domain_schema.py` yorumlarıyla doğrulandı; `esik` değerlerinin domain eşleşmesi (ai_tech 0.6 / engineering 0.5) kod yorumlarındaki "0.5, 0.6" ikilisiyle uyumlu ama repodan **birebir doğrulanamıyor** — panelden kontrol et.
 
-**Testler:** `rag_webapp/backend/tests/` altında pytest ile 79 test — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları, API endpoint'leri, `domains.yml` şema doğrulaması, domain eşikleri ve retrieval metrikleri kapsanır.
+Domain eşikleri **ve** hibrit bayrakları uygulama açılışında **bir kez** okunur (`domain_esiklerini_yukle()`, iki ayrı cache'i birlikte doldurur) — her `makale_ara` çağrısında Databricks'e HTTP isteği atmamak için. Panelden `domains.yml` güncellenirse yeni değerlerin devreye girmesi için `docker compose restart rag-backend` gerekir.
+
+**Testler:** `rag_webapp/backend/tests/` altında 12 dosyada pytest ile **79 test** (`pytest --collect-only`, kontrol tarihi 2026-08-17) — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları, API endpoint'leri, `domains.yml` şema doğrulaması, domain eşikleri ve retrieval metrikleri kapsanır. `pytest.ini`'deki `addopts = -m "not eval"` sayesinde gerçek pgvector + Gemini gerektiren `eval` işaretli testler varsayılan koşumda atlanır.
 
 ```bash
 cd rag_webapp/backend && pytest
 ```
+
+`tests/test_metrics.py` **yalnızca host'tan** çalışır: `golden_eval` paketini import eder, `Dockerfile` ise imaja yalnızca `main.py` / `tools.py` / `config.py` / `domain_schema.py` / `tests/` kopyalar. Yani `docker compose exec rag-backend pytest` bu dosyada import hatası verir — metrik testleri host'taki sanal ortamdan koşulmalıdır.
 
 #### Admin Paneli
 
@@ -295,27 +350,66 @@ Token 24 saat geçerlidir; süresi dolduğunda arayüz "oturum sona erdi" modal�
 
 ### Retrieval Değerlendirmesi (`golden_eval/`)
 
-Retrieval kalitesi "iyi görünüyor" ile değil, ölçülerek takip edilir. `golden_set.jsonl` — elle etiketlenmiş, git'te dondurulmuş **109 soru** (94'ü pozitif, kalanı korpusta karşılığı olmayan negatif sorular; negatifler doğru davranışın *boş dönmek* olduğu durumları ölçer).
+Retrieval kalitesi "iyi görünüyor" ile değil, ölçülerek takip edilir. Git'te dondurulmuş **iki** golden set var:
+
+| Dosya | Soru | Dağılım | Domain | Ne zaman |
+|---|---|---|---|---|
+| `golden_set.jsonl` | **109** (94 pozitif) | 40 lexical · 39 semantic · 15 multi_doc · 15 negative | `ai_tech` | Faz A0 |
+| `golden_set_engineering.jsonl` | **40** (35 pozitif) | 15 lexical · 15 semantic · 5 multi_doc · 5 negative | `engineering` | Faz B4 |
+
+Negatif sorular korpusta karşılığı olmayan sorulardır — doğru davranışın *boş dönmek* olduğu durumları ölçer. Genel ortalamalar negatifler hariç tutularak alınır (negatifler recall/nDCG'yi yapay şişirir, MRR'yi yapay düşürür).
 
 | Modül | İş |
 |---|---|
 | `metrics.py` | MRR, recall@k, precision@k, hit@k, nDCG@k, boş dönme oranı. Saf fonksiyonlar — DB/LLM/ağ bilmez, mock gerektirmez. Chunk'lar makale seviyesine indirilir (sıra korunarak tekilleştirme), yoksa tek makalenin 4 chunk'ı top-8'in yarısını yer ve metrik anlamını yitirir |
-| `retriever_runner.py` | Golden set'i gerçek pgvector index'inde koşturur. `main.py`'yi **import etmez** (FastAPI app + agent'ı ayağa kaldırmaya gerek yok); konteyner içi/host farkını `/.dockerenv` ile ayırıp portu (5433) kendisi seçer |
-| `run_eval.py` | CLI: rapor üretir, baseline yazar/karşılaştırır, `--gate` ile eşik altına düşerse başarısız olur |
+| `retriever_runner.py` | Golden set'i gerçek pgvector index'inde koşturur. `main.py`'yi **import etmez** (FastAPI app + agent'ı ayağa kaldırmaya gerek yok); konteyner içi/host farkını `/.dockerenv` ile ayırıp portu (5433) kendisi seçer. C1'den beri hibrit yolu kopyalamıyor, `tools.py`'deki `_sparse_ara` / `_rrf_birlestir` / `domain_hibrit_ayarini_getir` fonksiyonlarını **doğrudan import eder** — eval ile production senkron kalsın diye — ve `domain_esiklerini_yukle()`'yi elle bir kez çağırır (startup event'i olmadığı için cache boş kalmasın) |
+| `run_eval.py` | CLI: rapor üretir, baseline yazar/karşılaştırır, `--gate` ile eşik altına düşerse exit code 1 verir |
 | `esik_sweep.py` | Eşik adaylarını karşılaştırır. Her soru için pgvector'a **bir kez** gidilir (`esik=0.0`), adaylar bu ham skorlar üzerinde Python'da filtrelenir — 8×109 retrieval yerine 109 retrieval |
-| `soru_uret.py` | Golden set **taslağı** üretir; çıktı doğrudan kullanılmaz, elle gözden geçirilir |
+| `soru_uret.py` | Golden set **taslağı** üretir; çıktı doğrudan kullanılmaz, elle gözden geçirilir. `--domain` ile tek bir domain'den örnekler (filtresiz örnekleme ai_tech ağırlığı yüzünden engineering'i neredeyse hiç seçmiyordu), `--metin-uzunluk` ile LLM'e verilen karakter sayısını ayarlar (akademik makalelerde ilk ~2000 karakter yazar/kurum bilgisiyle dolu). İki prompt şablonu var — `PROMPT_HABER` ve `PROMPT_AKADEMIK` — ve `domain == "engineering"` ise akademik şablon **otomatik** seçilir: araştırmacı bir makaleyi yöntem/teknik terimle arar, "olay" ile değil |
+| `kontaminasyon_analizi.py` | Domain filtresi **yokken** top-10 sonucun ne kadarının yanlış domain'den geldiğini doğrudan sayar (tip bazında: toplam slot, engineering slot, oran, en az bir yabancı sonuç alan soru sayısı). recall/precision bunu ancak dolaylı gösteriyordu. Mevcut retrieval koduna dokunmaz, `retriever_runner`'ın index'ini kullanarak kendi retrieval'ını yapar |
+
+**`run_eval.py` bayrakları**
+
+| Bayrak | Varsayılan | İş |
+|---|---|---|
+| `--golden-set` | `golden_set.jsonl` | Koşturulacak JSONL dosyası (engineering seti için yolu ver) |
+| `--top-k` | `10` | Retriever'dan kaç aday çekilsin |
+| `--esik` | `0.5` | Cosine skor eşiği; altında kalan sonuçlar elenir |
+| `--baseline-kaydet` | kapalı | Özet metrikleri `baselines/<tarih>_<etiket>_baseline.json` olarak dondurur |
+| `--karsilastir <yol>` | — | Verilen baseline dosyasıyla metrik metrik delta tablosu basar |
+| `--domain-filtresiz` | kapalı | Golden set kayıtlarındaki `domain` etiketini yok sayar, filtresiz/karma korpus retrieval yapar (B4-0, B4-1 ölçümleri için) |
+| `--etiket <ad>` | — | Baseline dosya adına eklenir (örn. `c1-engineering-oto`) |
+| `--hibrit-mod {dense,hibrit,otomatik}` | `dense` | `dense` = dense-only; `hibrit` = tüm sorularda **zorla** dense+BM25/RRF; `otomatik` = production'daki gibi `domains.yml`'deki `hibrit_kullan` bayrağına göre domain başına karar (karma set testleri için) |
+| `--gate <deger>` | — | `recall@5` bu değerin altındaysa exit code 1 (regresyon kapısı) |
+| `--detay` | kapalı | `recall@5 = 0` olan başarısız soruları beklenen/dönen linkler ve skorlarla listeler |
 
 ```bash
 cd rag_webapp/backend
-python -m golden_eval.run_eval                       # rapor
-python -m golden_eval.run_eval --baseline-kaydet     # anlık görüntüyü dondur
-python -m golden_eval.run_eval --gate 0.75           # regresyon kapısı
-python -m golden_eval.esik_sweep                     # eşik adaylarını karşılaştır
+python -m golden_eval.run_eval                                        # rapor (ai_tech, dense)
+python -m golden_eval.run_eval --golden-set golden_eval/golden_set_engineering.jsonl \
+       --hibrit-mod otomatik --etiket c1-engineering-oto --baseline-kaydet
+python -m golden_eval.run_eval --gate 0.75                            # regresyon kapısı
+python -m golden_eval.esik_sweep                                      # eşik adaylarını karşılaştır
+python -m golden_eval.kontaminasyon_analizi                           # domain karışması ölçümü
 ```
 
-Mevcut baseline (`baselines/2026-08-11_baseline.json`, `esik=0.5`, `top_k=10`, dense-only, `SentenceSplitter(1024, 200)`): **recall@5 = 0.9309**, MRR = 0.9011, nDCG@5 = 0.9066, boş dönme oranı = 0.0.
+**Güncel baseline'lar** (2026-08-17, `esik=0.5`, `top_k=10`, `--hibrit-mod otomatik` — yani production davranışının birebir taklidi):
+
+| Set | recall@5 | MRR | nDCG@5 | boş dönme |
+|---|---|---|---|---|
+| `golden_set.jsonl` (ai_tech, dense-only'ye düşer) | 0.9787 | 0.9184 | 0.9284 | 0.0 |
+| `golden_set_engineering.jsonl` (engineering, hibrit) | 0.5381 | 0.3479 | 0.3763 | 0.0 |
+
+Faz A0'ın ilk baseline'ı (`baselines/2026-08-11_baseline.json`, dense-only, `SentenceSplitter(1024, 200)`) karşılaştırma için duruyor: recall@5 = 0.9309, MRR = 0.9011. engineering'in 0.54'ü ai_tech'in yanında düşük görünüyor ama başlangıç noktası 0.10'du; kalan boşluk C2'nin (reranking) konusu — C1 "doğru makaleyi adaylar arasına sokar", C2 "adaylar arasında en iyisini öne çıkarır".
 
 Eval prod veritabanına (`articles_vectordb`) bağlanır, test şemasına değil — host makineden çalıştırırken bağlantı `EVAL_DB_HOST` / `EVAL_DB_PORT` ile ezilebilir (varsayılan `localhost:5433`).
+
+> **Korpus büyüklüğü zamanla değişir.** Bu belgede korpustaki makale sayısı sabit yazılmaz; ölçümleri yorumlarken güncel dağılımı doğrudan sorgula:
+> ```sql
+> SELECT metadata_->>'domain' AS domain, COUNT(DISTINCT metadata_->>'link') AS makale
+> FROM data_article_embeddings GROUP BY 1 ORDER BY 2 DESC;
+> ```
+> Faz B4 sırasında (2026-08-16) engineering korpusu ai_tech'in yaklaşık üçte biri kadardı; `soru_uret.py`'nin `--domain` bayrağı da bu dengesizlik yüzünden eklendi.
 
 ---
 
@@ -343,7 +437,7 @@ cp rag_webapp/backend/.env.example rag_webapp/backend/.env
 
 | Değişken | Açıklama |
 |---|---|
-| `GEMINI_API_KEY` | https://aistudio.google.com/apikey adresinden alınır |
+| `GEMINI_API_KEY` | https://aistudio.google.com/apikey adresinden alınır. **Sadece embedding** için kullanılır (ücretli/paid tier anahtar) |
 | `ADMIN_PASSWORD` | Admin paneli giriş şifresi (tanımsızsa giriş her zaman başarısız olur) |
 | `DATABRICKS_HOST` | Workspace host'u (Domains sekmesi için) |
 | `DATABRICKS_TOKEN` | Databricks personal access token (Domains sekmesi için) |
@@ -352,6 +446,7 @@ cp rag_webapp/backend/.env.example rag_webapp/backend/.env
 
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|
+| `GEMINI_LLM_API_KEY` | `GEMINI_API_KEY` | **Sadece agent/LLM çağrıları** için kullanılan ayrı anahtar (ücretsiz tier yeterli). Verilmezse `GEMINI_API_KEY`'e düşer — tek anahtarla da çalışır, ama o zaman cevap üretimi ücretli embedding kotasını paylaşır |
 | `ALLOWED_ORIGINS` | `file://null` | Virgülle ayrılmış CORS origin listesi; VPS'te örn. `https://articlespipeline.com` |
 | `PG_HOST` / `PG_PORT` / `PG_DB` / `PG_USER` / `PG_PASSWORD` | `pgvector` / `5432` / `articles_vectordb` / `rag_user` / `rag_password` | pgvector bağlantısı |
 | `VECTOR_TABLE_NAME` | `article_embeddings` | LlamaIndex vektör tablosu (fiziksel tablo adı `data_` ön ekiyle oluşur) |
@@ -424,4 +519,4 @@ Ayrıca `airflow-docker/logs/`, `dbt_local_project/target/`, `dbt_local_project/
 
 ## Teknoloji Yığını
 
-Apache Airflow 3.3 · Databricks (Jobs + SQL Warehouse + Volumes/Files API) · dbt-databricks · PostgreSQL + pgvector · LlamaIndex · Google Gemini · FastAPI (SSE streaming) · pydantic · feedparser + BeautifulSoup · arXiv Atom API · pdfplumber · pandas · pytest · Docker Compose · Power BI
+Apache Airflow 3.3 · Databricks (Jobs + SQL Warehouse + Volumes/Files API) · dbt-databricks · PostgreSQL + pgvector + full-text search (`tsvector`/GIN, BM25 + RRF hibrit) · LlamaIndex · Google Gemini · FastAPI (SSE streaming) · pydantic · feedparser + BeautifulSoup · arXiv Atom API · pdfplumber · pandas · pytest · Docker Compose · Power BI

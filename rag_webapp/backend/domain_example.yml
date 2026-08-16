@@ -2,10 +2,19 @@
 # (config.DOMAINS_YML_YOLU), bu kopya sadece dokümantasyon ve yerel geliştirme
 # referansı içindir - production'a bağlanmaz.
 
+#
+# Domain başına iki kalibrasyon alanı vardır (domain_schema.py):
+#   esik          : retrieval skor eşiği (0.0-1.0, varsayılan 0.5) - Faz A3
+#   hibrit_kullan : BM25/RRF hibrit arama açık mı (varsayılan false) - Faz C1
+# İkisi de opsiyoneldir; verilmezse varsayılana (eski/güvenli davranış) düşer.
+# Buradaki değerler ÖRNEKTİR - production değerleri Databricks'teki dosyada.
+
 schema_version: 1
 domains:
   - name: ai_tech
     display_name: "AI & Teknoloji"
+    esik: 0.6
+    hibrit_kullan: false   # kısa/tekrarlı haber korpusu: hibrit MRR'yi düşürüyor (C1 ölçümü)
     sources:
       - name: techcrunch_ai
         type: rss_scrape
@@ -18,10 +27,13 @@ domains:
         content_container_class: "post-content"
         paragraph_class: null
 
-  # Faz B1'de eklenecek örnek yapı (henüz AKTİF DEĞİL, sadece referans):
-  # - name: engineering
-  #   display_name: "Mühendislik"
-  #   sources:
-  #     - name: arxiv_cs
-  #       type: arxiv_api
-  #       url: "http://export.arxiv.org/api/query?search_query=cat:cs.SE"
+  - name: engineering
+    display_name: "Mühendislik"
+    esik: 0.5
+    hibrit_kullan: true    # yoğun teknik terminoloji: BM25 kesin terim eşleşmesi recall@5'i ~5 kat artırdı
+    sources:
+      - name: arxiv_cs_se
+        type: arxiv_api
+        url: "http://export.arxiv.org/api/query"
+        arxiv_category: "cs.SE"
+        max_sonuc: 50

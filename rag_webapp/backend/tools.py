@@ -132,30 +132,36 @@ DOMAINS_YML_YOLU = config.DOMAINS_YML_YOLU
 
 # --- A3: domain başına retrieval eşiği (uygulama başlangıcında BİR KEZ okunur) ---
 _domain_esikleri_cache: dict[str, float] = {}
+_domain_hibrit_cache: dict[str, bool] = {}
 _VARSAYILAN_ESIK = 0.5
+_VARSAYILAN_HIBRIT = False  # C1: bilinmeyen/yeni domain güvenli tarafa (dense-only) düşer
 
 
 def domain_esiklerini_yukle():
     """
-    domains.yml'daki her domain için 'esik' alanını okuyup bellekte tutar.
-    Uygulama başlarken (main.py startup event'i) BİR KEZ çağrılır - her
-    makale_ara çağrısında Databricks'e HTTP isteği atmamak için.
+    domains.yml'daki her domain için 'esik' VE 'hibrit_kullan' alanlarını
+    okuyup bellekte tutar. Uygulama başlarken (main.py startup event'i)
+    BİR KEZ çağrılır - her makale_ara çağrısında Databricks'e HTTP isteği
+    atmamak için.
 
-    Admin panelinden domains.yml güncellenirse, yeni eşiğin devreye girmesi
-    için backend'in yeniden başlatılması (docker compose restart rag-backend)
-    gerekir - bilinçli bir basitleştirme, Faz A3 kapsamında yeterli.
+    Admin panelinden domains.yml güncellenirse, yeni değerlerin devreye
+    girmesi için backend'in yeniden başlatılması (docker compose restart
+    rag-backend) gerekir - bilinçli bir basitleştirme.
     """
-    global _domain_esikleri_cache
+    global _domain_esikleri_cache, _domain_hibrit_cache
     try:
         icerik = domains_yaml_getir()
         veri = yaml.safe_load(icerik)
         from domain_schema import domains_yaml_dogrula
         config_obj = domains_yaml_dogrula(veri)
         _domain_esikleri_cache = {d.name: d.esik for d in config_obj.domains}
+        _domain_hibrit_cache = {d.name: d.hibrit_kullan for d in config_obj.domains}
         print(f"[DOMAIN EŞİKLERİ] Yüklendi: {_domain_esikleri_cache}")
+        print(f"[DOMAIN HİBRİT] Yüklendi: {_domain_hibrit_cache}")
     except Exception as e:
         print(f"[DOMAIN EŞİKLERİ] Yüklenemedi, varsayılan ({_VARSAYILAN_ESIK}) kullanılacak: {e}")
         _domain_esikleri_cache = {}
+        _domain_hibrit_cache = {}
 
 
 def domain_esigini_getir(domain: str = None) -> float:
@@ -166,6 +172,19 @@ def domain_esigini_getir(domain: str = None) -> float:
     if not domain:
         return _VARSAYILAN_ESIK
     return _domain_esikleri_cache.get(domain, _VARSAYILAN_ESIK)
+
+
+def domain_hibrit_ayarini_getir(domain: str = None) -> bool:
+    """
+    C1: Bir domain için hibrit arama (dense+BM25/RRF) kullanılıp
+    kullanılmayacağını döndürür. Faz C1 ölçümü: engineering'de recall@5'i
+    ~5 kat artırdı, ai_tech'te mrr'yi düşürdü (RRF beraberlik sorunu, kısa/
+    yoğun-tekrarlı haber korpusunda). domain None ise ya da cache'te yoksa
+    (yeni/kalibre edilmemiş domain) VARSAYILAN_HIBRIT (False, güvenli taraf).
+    """
+    if not domain:
+        return _VARSAYILAN_HIBRIT
+    return _domain_hibrit_cache.get(domain, _VARSAYILAN_HIBRIT)
 
 
 def databricks_dosya_oku(yol: str) -> str:
@@ -672,46 +691,53 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         if filtreler else None
     )
 
-    # --- Dense taraf: mevcut embedding araması, DEĞİŞMEDİ ---
-    # RRF için over-fetch yapıyoruz (araştırmada doğrulanan pattern: nihai
-    # sonuç 8 olsa bile, her koldan daha derinden çekip fuse etmek RRF'ye
-    # daha iyi sinyal veriyor). RRF_ADAY_SAYISI, nihai TOP_K'dan büyük.
     TOP_K = 8
     RRF_ADAY_SAYISI = 20
+
+    # C1 kalibrasyonu: hibrit HER domain'de iyileşme getirmiyor. engineering'de
+    # (yoğun teknik terminoloji) recall@5'i ~5 kat artırdı; ai_tech'te (kısa/
+    # yoğun-tekrarlı haber korpusu) RRF'nin beraberlik davranışı dense'in net
+    # sıralamasını bulandırıp mrr'yi düşürdü. Karar artık domains.yml'deki
+    # hibrit_kullan bayrağından okunuyor - domain verilmemişse (agent domain
+    # seçmediyse, karma/filtresiz arama) GÜVENLİ tarafa (dense-only) düşülür,
+    # çünkü karma korpusta hangi domain'in hibrit'ten fayda göreceği belirsiz.
+    hibrit_uygula = domain_hibrit_ayarini_getir(domain) if domain else False
 
     retriever = index.as_retriever(similarity_top_k=RRF_ADAY_SAYISI, filters=metadata_filters)
     dense_nodes = retriever.retrieve(sorgu)
     dense_node_id_sirali = [n.node_id for n in dense_nodes]
-
-    # node_id -> node nesnesi haritası (RRF sonrası metadata'ya erişmek için).
-    # Sparse taraf sadece node_id döndürüyor, metin/metadata taşımıyor -
-    # final sonuçları oluştururken dense_nodes'tan alacağız. Sparse-only
-    # bulunan (dense'te hiç görünmeyen) node'lar için ayrıca DB'den çekmemiz
-    # gerekecek (aşağıda).
     dense_node_haritasi = {n.node_id: n for n in dense_nodes}
 
-    # --- Sparse taraf: BM25/tsvector ---
-    sparse_node_id_sirali = _sparse_ara(sorgu, top_k=RRF_ADAY_SAYISI, domain=domain, source=source)
+    if not hibrit_uygula:
+        # --- Dense-only yol (ai_tech, ya da domain belirsiz) ---
+        rrf_skorlari = None
+        rrf_sirali_id_ler = dense_node_id_sirali[:RRF_ADAY_SAYISI]
+        ek_node_verileri = {}
+        sparse_node_id_sirali = []
+    else:
+        # --- Hibrit yol (engineering) ---
+        sparse_node_id_sirali = _sparse_ara(sorgu, top_k=RRF_ADAY_SAYISI, domain=domain, source=source)
+
+        if not dense_node_id_sirali and not sparse_node_id_sirali:
+            print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | dense=0 sparse=0 | hiç sonuç yok")
+            return []
+
+        rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
+        rrf_sirali_id_ler = sorted(rrf_skorlari, key=lambda nid: rrf_skorlari[nid], reverse=True)
+
+        eksik_node_idler = [nid for nid in rrf_sirali_id_ler if nid not in dense_node_haritasi]
+        ek_node_verileri = {}
+        if eksik_node_idler:
+            satirlar = pgvector_sorgula(
+                "SELECT node_id, text, metadata_ FROM data_article_embeddings WHERE node_id = ANY(%s)",
+                (eksik_node_idler,),
+            )
+            for node_id, text, metadata in satirlar:
+                ek_node_verileri[node_id] = {"text": text, "metadata": metadata}
 
     if not dense_node_id_sirali and not sparse_node_id_sirali:
         print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | dense=0 sparse=0 | hiç sonuç yok")
         return []
-
-    # --- RRF birleştirme ---
-    rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
-    rrf_sirali_id_ler = sorted(rrf_skorlari, key=lambda nid: rrf_skorlari[nid], reverse=True)
-
-    # Sparse-only node'lar (dense'te hiç görünmeyen ama BM25'te bulunan) için
-    # metadata/metin DB'den ayrıca çekilmeli - dense_node_haritasi'nde yok.
-    eksik_node_idler = [nid for nid in rrf_sirali_id_ler if nid not in dense_node_haritasi]
-    ek_node_verileri = {}
-    if eksik_node_idler:
-        satirlar = pgvector_sorgula(
-            "SELECT node_id, text, metadata_ FROM data_article_embeddings WHERE node_id = ANY(%s)",
-            (eksik_node_idler,),
-        )
-        for node_id, text, metadata in satirlar:
-            ek_node_verileri[node_id] = {"text": text, "metadata": metadata}
 
     # --- Eşik uygulama: A3 + B4 mantığı KORUNUYOR (per-node domain eşiği) ---
     # ÖNEMLİ FARK: RRF skoru (örn. 0.03) ile eski cosine skoru (0.5-0.7 aralığı)
@@ -736,7 +762,7 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
                 _esik_cache[node_domain] = domain_esigini_getir(node_domain)
             esik = _esik_cache[node_domain]
 
-            if node.score is not None and node.score < esik:
+            if node.score is None or node.score < esik:
                 elenen += 1
                 continue
 
@@ -762,9 +788,10 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
                 "icerik_ozeti": veri["text"][:1500],
             })
 
-    print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} | "
+    rrf_toplam = len(rrf_skorlari) if rrf_skorlari is not None else len(dense_node_id_sirali)
+    print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} | hibrit={hibrit_uygula} | "
           f"dense={len(dense_node_id_sirali)} sparse={len(sparse_node_id_sirali)} "
-          f"rrf_toplam={len(rrf_skorlari)} geçen={len(sonuclar)} elenen={elenen} | "
+          f"rrf_toplam={rrf_toplam} geçen={len(sonuclar)} elenen={elenen} | "
           f"eşikler={_esik_cache}")
     return sonuclar
 
