@@ -7,6 +7,345 @@
 ![alt text](image-5.png)
 ![alt text](image-6.png)
 
+
+Şimdi ne yapıyoruz
+
+B4'ün ölçüm kısmı tamamlandı diyebiliriz. İki seçenek var, sen karar ver:
+
+A) B4'ü burada kapatıp raporu README/roadmap'e yazalım, D2'yi önceliklendirelim, B4'ün geri kalan checklist maddelerine (NUL byte fix, hardcoded key silme, published_ts filtresi vb.) dönelim.
+
+B) B4'e bir adım daha ekleyelim: golden set'e 5-10 elle yazılmış jenerik soru (örn. "AI agent", "yeni model", "güvenlik açığı") ekleyip B4-0/B4-2'yi bu genişletilmiş sette tekrar koşalım — kontaminasyonu golden set üzerinde de sayısallaştırmış oluruz, sadece tek bir canlı örnekle değil.
+
+Hangisini istersin?
+
+
+1. Pipeline'ın bugünkü hali (kodun söylediği)
+domains.yml  (Databricks Volume — TEK config kaynağı)
+   │  ai_tech (esik 0.6): techcrunch_ai, arstechnica_ai   → rss_scrape
+   │  engineering (esik 0.5): arxiv_cs_se                 → arxiv_api
+   ▼
+Airflow DAG: fetch_articles_pipeline
+   fetch_articles ─────────────────────────┐   (RSS + BeautifulSoup)
+   fetch_arxiv ──► arxiv_pdf_parse ────────┤   (Atom API + pdfplumber)
+                                           ▼
+                              run_dbt_models → run_dbt_tests → embed_ve_kaydet
+
+Sözleşme noktası şu iki alan: source_type ve doc_type. Aşağıdaki her katman bunlara bakarak dallanıyor:
+
+Katman	doc_type'a göre ne değişiyor
+03_arxiv_pdf_parse	abstract_only → full_paper'a yükseltme, referanslari_kes()
+dbt _articles_schema.yml	accepted_values testi — tanımsız değer pipeline'ı durdurur
+embed_ve_kaydet	abstract_only=1 chunk, news=1024, full_paper=2048; gruplama 5'li vs tek tek
+
+Bu, roadmap'teki 5 katmanlı sözleşmenin 1–3. katmanları. Katman 4 (retrieval) ve 5 (answer policy) henüz domain'e göre dallanmıyor — D1/D2'nin işi.
+
+embed_ve_kaydet'in üç ayrı kısıtı aynı anda yönettiğini görüyorum ve bu doğru kurgulanmış:
+
+İdempotency: content_hash + chunk tamlığı (COUNT(*) == MAX(toplam_chunk)). "Link var mı" değil "tam ve güncel mi".
+TPM: kayan pencere (_istek_gecmisi listesi, son 60sn gerçek toplam) — sabit pencere Gemini'nin rolling penceresiyle hizalanmıyordu, doğru teşhis.
+RPD: gemini_kota_kullanim tablosunda kalıcı sayaç, RPD_TUKENDI sentinel ile temiz durdurma.
+2. README artık kodun gerisinde — güncellenecekler
+README ne diyor	Kod ne diyor
+TPM güvenli sınır 15.000 token	TPM_GUVENLI_SINIR = 500000
+RPD 800/1000'de durur	RPD_GUVENLI_SINIR = 50000, "Unlimited, paid tier"
+Alt gruplar ≤6 chunk	ALT_GRUP_MAX_CHUNK = 20
+Baseline esik=0.5	production ai_tech esik=0.6 (A3'te değişti)
+79 test	doğrulaman lazım
+
+Bunlar kozmetik değil: mülakatta README'yi açıp "burada 15.000 yazıyor ama kodda 500.000" denirse cevap veremezsin. B4 bittiğinde README'yi tek seferde güncelleyeceğiz.
+
+3. B4'e girmeden kapatılması gereken 4 nokta
+
+(a) abstract_only chunk'ları dedup'a girmiyor — kota sızıntısı.
+belge_tipine_gore_chunkla içinde:
+
+python
+return [TextNode(text=document.text, metadata=document.metadata)]
+
+Bu TextNode'un source ilişkisi yok → node.ref_doc_id None. Sonucu zincirleme:
+
+ChunkSirasiEkle içindeki gruplar[node.ref_doc_id] tüm abstract_only node'ları tek None anahtarında toplar → toplam_chunk yanlış (1 yerine gruptaki toplam sayı).
+pgvector'a metadata_->>'ref_doc_id' NULL yazılır → dedup haritası bu makaleleri hiç göremez → her DAG çalışmasında yeniden embed edilir.
+Sondaki özet rapor da bunları "hiç işlenemedi" sayar.
+
+Şu an etkisi sınırlı çünkü PDF parse başarılıysa makale full_paper oluyor. Ama PDF indirilemeyen her arXiv makalesi kalıcı olarak her gün tekrar embed edilir. Bunu B4 ölçümünden önce düzeltmemiz lazım, yoksa korpus sayıları oynar.
+
+(b) makale_ara'da eşik varsayılana düşüyor.
+domain_esigini_getir(domain) — agent domain parametresini vermezse _VARSAYILAN_ESIK = 0.5 kullanılıyor. Yani A3'te kalibre ettiğin ai_tech esik=0.6 production'da çoğu sorguda devrede değil. B4'te "hangi eşikle ölçtük" sorusu bu yüzden kritik.
+
+(c) GEMINI_GUNLUK_LIMIT = 500 — paid tier'a geçtin, frontend'deki kota barı artık yanlış bilgi gösteriyor.
+
+(d) X0 hâlâ açık. airflow-docker/config/airflow.cfg içindeki gerçek fernet_key/secret_key git history'de. Roadmap'te "Faz A ile birlikte hemen" yazıyor, B3'ü bitirdik. Repoyu CV'ye koyacağın gün bu bomba patlar. B4'ten sonra en geç bunu kapatıyoruz.
+
+4. B4 nedir, neden var
+
+Bağlantı: A0'da 109 soruluk golden set'i dondurduk (recall@5 = 0.9309, MRR = 0.9011, bos_donme_orani = 0.0). O ölçüm tek domain, sadece ai_tech korpusunda yapıldı. Şimdi aynı data_article_embeddings tablosunda arXiv full paper'ları var.
+
+Vector similarity search bir global komşuluk araması — filtre yoksa, "AI agent" sorusuna bir cs.SE makalesinin agentic coding bölümü de aday olur. B4'ün sorduğu soru tam olarak bu: ikinci domain, birincinin retrieval kalitesini sessizce düşürdü mü?
+
+B4'ü dört koşum olarak kuracağız:
+
+Koşum	Ne ölçer
+B4-1	Mevcut 109 soru, filtre yok → ai_tech regresyonu (elmayla elma: aynı top_k, aynı eşik)
+B4-2	Mevcut 109 soru, domain="ai_tech" MetadataFilters açık → filtre gerçekten koruyor mu
+B4-3	Negatif sorular ayrı bakış → bos_donme_orani kötüleşti mi (arXiv eklenince off-topic'e daha çok şey benziyor olabilir)
+B4-4	Engineering için ~25–30 yeni soru → yeni domain'in kendi kalitesi
+
+B4-2 ile B4-1 arasındaki fark, roadmap'teki "izolasyon ayrı DB ile değil, metadata filtresiyle" kararının kanıtı olacak. Mülakatta anlatacağın hikâye bu.
+
+5. Başlamadan önce iki şeye ihtiyacım var
+golden_eval/retriever_runner.py ve run_eval.py dosyalarını at — similarity_top_k, eşik ve MetadataFilters desteğinin orada nasıl kurulduğunu görmeden hangi parametreyi değiştireceğimizi söyleyemem.
+Şu sorgunun çıktısı (korpusun bugünkü gerçek dağılımı):
+sql
+SELECT metadata_->>'domain'   AS domain,
+       metadata_->>'doc_type' AS doc_type,
+       COUNT(DISTINCT metadata_->>'link') AS makale,
+       COUNT(*) AS chunk
+FROM data_article_embeddings
+GROUP BY 1, 2 ORDER BY chunk DESC;
+
+Ayrıca WHERE metadata_->>'ref_doc_id' IS NULL sayısını da ver — (a) maddesinin ne kadar büyük olduğunu görelim.
+
+6. Tekrar soruları
+MetadataFilters ile sonuçları Python'da if node.metadata["domain"] == "ai_tech" diye elemek arasındaki fark ne? Neden birincisini seçtik? (İpucu: similarity_top_k=8)
+dbt'de daily_article_counts'u view yerine table yapmıştık. Aynı ayrımın Spark'taki karşılığı neydi — transformation mı action mı hangisi hangisine benziyor?
+Kısa SQL: data_article_embeddings tablosunda, birden fazla chunk'ı olan makaleleri chunk sayısına göre azalan sıralayan sorguyu yaz. (link metadata alanında.)
+Terimler — Faz B3/B4
+Golden set: Doğru cevabı elle etiketlenmiş, dondurulmuş soru kümesi; her değişiklikten sonra aynı küme koşturulur.
+Regression gate: Metrik eşiğin altına düşerse CI'ın build'i kırması (run_eval.py --gate 0.75).
+Recall@k: İlgili dokümanların kaçı ilk k sonuçta yakalandı.
+MRR (Mean Reciprocal Rank): İlk doğru sonucun sırasının tersinin ortalaması; "doğru cevap kaçıncı sırada geldi".
+nDCG@k: Sıralama kalitesini pozisyona göre ağırlıklandıran metrik.
+Mixed corpus effect: Aynı index'te farklı domain/belge türü yaşarken retrieval kalitesinin bozulması.
+MetadataFilters: LlamaIndex'te filtreyi retriever'a (yani SQL WHERE'e) indiren yapı — sonuç çekildikten sonra elemek değil.
+Idempotency: Aynı işi tekrar çalıştırmanın ek yan etki üretmemesi (content_hash + chunk tamlığı kontrolü).
+Sliding window rate limiting: Sabit pencere yerine "son 60 saniyede gerçekten ne gönderildi" hesabı.
+RPD / TPM / RPM: Requests Per Day / Tokens Per Minute / Requests Per Minute — API kota boyutları.
+Sentinel value: Fonksiyonun özel bir durumu bildirmek için döndürdüğü işaret değeri ("RPD_TUKENDI").
+ref_doc_id: LlamaIndex'te chunk'ın hangi kaynak dokümandan geldiğini tutan ilişki alanı.
+
+İki dosyayı ve sorgu çıktısını at, B4-1'e geçelim.
+
+Üçüncü maddenin a ve b sini yapalım c si paid tier'a geçtin diyorsun fakat o günlük limit 3.1-flash-lite'ın günlük limiti biz embed aşamasında paid tier kullanıyoruz. query-retrieval'da free tier kullanıyorum
+
+Çözümledi API key yapılandırmasını ve chunk işleme hatalarını
+
+Düzeltme kabul — GEMINI_GUNLUK_LIMIT = 500, gemini-3.1-flash-lite'ın free tier RPD'si ve /sor akışı o key'i kullanıyor (GEMINI_LLM_API_KEY). Embed tarafı ayrı, paid key. (c) maddesi düşüyor.
+
+İki not, sonra kod:
+
+README bu iki-key ayrımını hiç anlatmıyor — "GEMINI_API_KEY" tek satır. B4 sonrası README turunda GEMINI_API_KEY = embed (paid) / GEMINI_LLM_API_KEY = agent (free) ayrımı yazılacak.
+main.py satır ~60: GEMINI_LLM_API_KEY = os.getenv("GEMINI_LLM_API_KEY"). Ama config.py bunu zaten tanımlıyor (GEMINI_LLM_API_KEY = os.getenv(...) or GEMINI_API_KEY). README'de "main.py doğrudan os.getenv çağırmaz, config'ten okur" yazıyor — burada ihlal var. Ayrıca config.py'deki fallback (or GEMINI_API_KEY) devre dışı kalmış oluyor: .env'de GEMINI_LLM_API_KEY yoksa main.py None alır ve Gemini client key'siz kalır. Tek satırlık düzeltmeyi (b) ile birlikte veriyorum.
+(a) abstract_only → ref_doc_id kaybı
+
+Kök sebep: TextNode(...) elle üretildiğinde LlamaIndex'in SOURCE relationship'i kurulmuyor. node.ref_doc_id bu relationship'ten okunan bir property — o yoksa None.
+
+Zincir: ref_doc_id=None → ChunkSirasiEkle tüm abstract'ları tek None grubunda toplar (toplam_chunk yanlış) → pgvector'a ref_doc_id NULL yazılır → dedup haritası göremez → her gün yeniden embed.
+
+İkinci, daha sessiz hata: metadata=document.metadata aynı dict referansını paylaşıyor. ChunkSirasiEkle node'a yazınca document.metadata'yı da mutate ediyor.
+
+fetch_articles_dagProject.py — ChunkSirasiEkle (tam blok)
+python
+    class ChunkSirasiEkle(TransformComponent):
+        """
+        Her makalenin (ref_doc_id) kendi chunk'larına sırayla chunk_index ve
+        toplam_chunk metadata'sı ekler. MODÜL SEVİYESİNDE tanımlı olmalı -
+        fonksiyon içinde tanımlanırsa worker'lara dağıtılırken pickle/closure
+        hatası veriyor (daha önce doğrulanmış bir sorun).
+
+        DÜZELTME (B4 öncesi): gruplama anahtarı artık `ref_doc_id or node_id`.
+        Elle üretilen TextNode'larda SOURCE relationship kurulmazsa ref_doc_id
+        None döner; eskiden TÜM bu node'lar tek `None` grubuna düşüyor ve
+        toplam_chunk yanlış hesaplanıyordu. Asıl düzeltme aşağıda
+        (belge_tipine_gore_chunkla içinde relationship kuruluyor), bu satır
+        ikinci savunma katmanı - ileride başka bir yerde elle node üretilirse
+        sessizce bozulmasın.
+        """
+        def __call__(self, nodes, **kwargs):
+            gruplar = defaultdict(list)
+            for node in nodes:
+                gruplar[node.ref_doc_id or node.node_id].append(node)
+            for grup_anahtari, ilgili_nodelar in gruplar.items():
+                toplam = len(ilgili_nodelar)
+                for i, node in enumerate(ilgili_nodelar):
+                    node.metadata["chunk_index"] = str(i)
+                    node.metadata["toplam_chunk"] = str(toplam)
+            return nodes
+fetch_articles_dagProject.py — belge_tipine_gore_chunkla (tam blok)
+python
+    def belge_tipine_gore_chunkla(document) -> list:
+        doc_type = document.metadata.get("doc_type", "news")
+        baslik = document.metadata.get("title", "")[:55]
+        if doc_type == "abstract_only":
+            # DÜZELTME (B4 öncesi): elle TextNode üretirken SOURCE relationship'i
+            # de kurmak ZORUNLU. Aksi halde node.ref_doc_id None kalır ve:
+            #   1) ChunkSirasiEkle tüm abstract'ları tek grupta toplar,
+            #   2) pgvector'a ref_doc_id NULL yazılır,
+            #   3) dedup haritası (metadata_->>'ref_doc_id') bu makaleyi HİÇ
+            #      göremez -> makale HER DAG çalışmasında yeniden embed edilir
+            #      (kalıcı RPD sızıntısı).
+            # as_related_node_info(), document.doc_id'yi (= link) taşıyan bir
+            # RelatedNodeInfo üretir; SentenceSplitter'ın kendi node'larına
+            # kurduğu ilişkinin birebir aynısı.
+            #
+            # metadata=dict(...) ile KOPYA veriyoruz: aynı dict referansı
+            # paylaşılırsa ChunkSirasiEkle'nin node'a yazdığı chunk_index,
+            # document.metadata'yı da mutate eder.
+            node = TextNode(text=document.text, metadata=dict(document.metadata))
+            node.relationships[NodeRelationship.SOURCE] = document.as_related_node_info()
+            print(f"    [{baslik}] abstract_only -> 1 chunk (bölünmedi, ref_doc_id={node.ref_doc_id})")
+            return [node]
+
+        aktif_splitter = splitter_full_paper if doc_type == "full_paper" else splitter_news
+        nodes = aktif_splitter.get_nodes_from_documents([document])
+        orijinal_sayi = len(nodes)
+        if orijinal_sayi > MAKALE_BASINA_MAX_CHUNK:
+            kirpilan = orijinal_sayi - MAKALE_BASINA_MAX_CHUNK
+            print(f"    [{baslik}] {orijinal_sayi} chunk üretildi -> "
+                  f"{MAKALE_BASINA_MAX_CHUNK}'e KIRPILDI ({kirpilan} chunk ATLANDI)")
+            nodes = nodes[:MAKALE_BASINA_MAX_CHUNK]
+        else:
+            print(f"    [{baslik}] {orijinal_sayi} chunk üretildi (sınır aşılmadı)")
+        return nodes
+
+Import satırını da güncelle — embed_ve_kaydet içindeki import bloğunda:
+
+python
+    from llama_index.core.schema import TextNode, NodeRelationship
+
+(mevcut from llama_index.core.schema import TextNode satırının yerine.)
+
+Mevcut bozuk kayıtları temizleme
+
+Kod düzeltmesi geriye dönük çalışmaz — NULL yazılmış satırlar orada duruyor. DAG'ı çalıştırmadan önce:
+
+sql
+-- Önce kaç tane olduğunu gör
+SELECT COUNT(*) AS bozuk_chunk,
+       COUNT(DISTINCT metadata_->>'link') AS etkilenen_makale
+FROM data_article_embeddings
+WHERE metadata_->>'ref_doc_id' IS NULL;
+
+-- Sonra sil (link metadata'sı duruyor, makale kaybolmaz -
+-- bir sonraki DAG çalışmasında doğru ref_doc_id ile yeniden embed edilir)
+DELETE FROM data_article_embeddings
+WHERE metadata_->>'ref_doc_id' IS NULL;
+(b) Karma korpusta eşik — per-node domain eşiği
+
+Problem iki katmanlı:
+
+Agent domain parametresini vermezse esik = 0.5 (varsayılan) → A3'te kalibre ettiğin ai_tech = 0.6 production'da çoğu sorguda devrede değil.
+domain verilmese bile artık gelen 8 node farklı domainlerden olabilir. Tek bir sayı ile hepsini elemek, A3'ün "her domain'in cosine skor dağılımı farklı" tespitiyle çelişir.
+
+Çözüm: eşiği çağrı parametresinden değil, node'un kendi metadata'sındaki domain'den oku. Filtre varsa zaten tek domain gelir, davranış değişmez; filtre yoksa her node kendi kalibre eşiğiyle yargılanır.
+
+en_iyi_skor bloğunu kaldırıyoruz — tek domainde birebir aynı sonucu veriyordu (tek eşikle, en iyisi geçemezse hiçbiri geçemez), karma domainde ise yanlış: engineering'in yüksek skorlu bir node'u, ai_tech'in düşük skorlu node'unu haksız yere kurtarıyordu.
+
+tools.py — makale_ara (tam fonksiyon)
+python
+def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]:
+    """
+    Kullanıcı bir KONU sorduğunda kullanılır ("X hakkında ne var", "Y ile ilgili haber var mı").
+    Tarih veya sayı bazlı listeleme için DEĞİL, konu bazlı arama için kullanılır.
+
+    sorgu: aranacak konu/soru (Türkçe veya İngilizce olabilir)
+    domain: opsiyonel, belirli bir alana filtrelemek için (örn. "ai_tech")
+    source: opsiyonel, belirli bir kaynağa filtrelemek için (örn. "techcrunch", "arstechnica")
+    """
+    from main import index
+    from llama_index.core.vector_stores.types import (
+        MetadataFilters, MetadataFilter, FilterOperator, FilterCondition,
+    )
+
+    filtreler = []
+    if domain:
+        filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
+    if source:
+        filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
+
+    metadata_filters = (
+        MetadataFilters(filters=filtreler, condition=FilterCondition.AND)
+        if filtreler else None
+    )
+
+    retriever = index.as_retriever(similarity_top_k=8, filters=metadata_filters)
+    nodes = retriever.retrieve(sorgu)
+
+    if not nodes:
+        return []
+
+    # A3 + B4: eşik artık ÇAĞRI PARAMETRESİNDEN değil, HER NODE'UN KENDİ
+    # domain'inden okunuyor.
+    #
+    # Neden: korpus artık karma (ai_tech esik=0.6, engineering esik=0.5).
+    # Agent `domain` argümanını vermezse eski kod _VARSAYILAN_ESIK=0.5'e
+    # düşüyordu - yani A3'te kalibre edilen 0.6 production'da çoğu sorguda
+    # hiç devreye girmiyordu. Ayrıca filtre yokken gelen 8 node farklı
+    # domainlerden olabilir; tek sayıyla hepsini elemek A3'ün "her domain'in
+    # skor dağılımı farklı" tespitiyle çelişir.
+    #
+    # Eski `en_iyi_skor < esik -> []` bloğu KALDIRILDI: tek domainde zaten
+    # per-node filtreyle aynı sonucu veriyordu (tek eşikte en iyisi geçemezse
+    # hiçbiri geçemez), karma domainde ise engineering'in yüksek skorlu bir
+    # node'u ai_tech'in düşük skorlu node'unu haksız yere kurtarıyordu.
+    sonuclar = []
+    for node in nodes:
+        node_domain = node.metadata.get("domain") or domain
+        esik = domain_esigini_getir(node_domain)
+        if node.score is None or node.score < esik:
+            continue
+        meta = node.metadata
+        sonuclar.append({
+            "title": meta.get("title"),
+            "link": meta.get("link"),
+            "published_at": meta.get("published_at"),
+            "domain": meta.get("domain"),
+            "source": meta.get("source"),
+            "icerik_ozeti": node.text[:1500],
+        })
+    return sonuclar
+main.py — key okuma düzeltmesi
+python
+GEMINI_API_KEY = config.GEMINI_API_KEY
+GEMINI_LLM_API_KEY = config.GEMINI_LLM_API_KEY   # os.getenv değil - config.py'deki
+                                                  # `or GEMINI_API_KEY` fallback'i
+                                                  # böylece gerçekten devreye girer
+
+Bu satırdan sonra main.py'nin başındaki import os artık kullanılmıyorsa silebilirsin (kontrol et, başka yerde geçiyor olabilir).
+
+B4 için kritik uyarı
+
+(b) değişikliği eval baseline'ını etkiler. Eski baseline 2026-08-11_baseline.json şu koşulda alındı: esik=0.5, tek domain, dense-only. Yeni kodla ai_tech node'ları artık 0.6 ile eleniyor.
+
+Bu iki farklı değişkenin aynı anda oynaması demek — roadmap'in "aynı anda birden fazla adım yapmayacağız, yoksa hangi adımın kazandırdığı ölçülemez" kuralına takılıyoruz. Bu yüzden B4'ü şöyle koşacağız:
+
+Koşum	Eşik	Domain filtresi	Amaç
+B4-0	0.5 (baseline ile aynı)	yok	saf karma korpus etkisi — tek değişken: arXiv'in eklenmiş olması
+B4-1	per-node (0.6/0.5)	yok	yeni eşik mantığının etkisi
+B4-2	per-node	ai_tech	filtre gerçekten koruyor mu
+
+B4-0 olmadan "recall düştü" dersek, sebebin arXiv mi yoksa 0.5→0.6 mi olduğunu ayıramayız.
+
+Bunun için retriever_runner.py'nin eşiği dışarıdan parametre olarak alıp alamadığını görmem gerek — esik_sweep.py zaten esik=0.0 ile tek retrieval yapıp Python'da filtreliyor gibi duruyor, yani altyapı muhtemelen var. retriever_runner.py ve run_eval.py'yi at.
+
+Doğrulama adımları (sırayla)
+Yukarıdaki SELECT COUNT(*) ... ref_doc_id IS NULL sorgusunu koş, sayıyı bana ver.
+DELETE ile temizle.
+DAG'ı çalıştır, logda abstract_only -> 1 chunk (bölünmedi, ref_doc_id=http://arxiv.org/abs/...) satırını gör — None yazmıyorsa (a) kapandı.
+docker compose restart rag-backend, logda [DOMAIN EŞİKLERİ] Yüklendi: {'ai_tech': 0.6, 'engineering': 0.5} gör.
+pytest koş — makale_ara'nın en_iyi_skor davranışını test eden bir case varsa kırılacaktır, birlikte güncelleriz.
+Tekrar sorusu
+
+ChunkSirasiEkle içinde defaultdict'i modül seviyesinde import etmek zorundaydık — sebep neydi? Ve aynı sınıfı fonksiyon içinde tanımlamak neden ayrı bir sorun? (İkisi farklı hatalar.)
+
+Terimler — bu oturum
+NodeRelationship.SOURCE: LlamaIndex'te bir chunk'ı kaynak dokümanına bağlayan ilişki türü; ref_doc_id bu ilişkiden türetilir.
+RelatedNodeInfo: İlişkinin karşı tarafını (node_id, metadata, hash) taşıyan yapı; document.as_related_node_info() üretir.
+Mutable default / shared reference: Aynı dict/list nesnesinin iki yerde paylaşılması; birinde yapılan değişiklik diğerini de bozar.
+Backfill vs forward fix: Kod düzeltmesi yalnızca yeni kayıtları etkiler; geçmiş bozuk kayıtlar için ayrı bir temizleme/dolgu adımı gerekir.
+Confounding variable: Aynı anda değişen iki faktör yüzünden hangisinin sonucu ürettiğinin ayrılamaması — B4-0 koşumu tam olarak bunu engellemek için var.
+
+---------------------------------------------------------------------
 chunksize 2048 yapıldı max chunk 50
 
 Anlaşılan senin gözlemin çok değerli bir veri noktası: 25.000 tavanda 429 aldık, 15.000 tavanda hiç almadık. Bu, karakter//4 tahminimizin gerçek token sayısını sistematik olarak düşük gösterdiğinin doğrudan kanıtı — yani sorun sadece "pay yetersiz" değil, tahmin yönteminin kendisi yanlış. Bunu düzeltmenin en doğru yolu, senin de hatırlattığın gibi, gerçek Gemini token sayımına geçmek. Önce bunun mümkün olup olmadığını, maliyetini araştırayım.

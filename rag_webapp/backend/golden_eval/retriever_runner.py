@@ -195,15 +195,26 @@ def golden_set_kostur(
     top_k: int = 10,
     esik: float = 0.5,
     ilerleme: bool = True,
+    domain_filtresi_uygula: bool = True,
 ) -> list[dict]:
-    """Her soruyu retrieve edip sonucu metrics.py'nin beklediği şekle getirir."""
+    """
+    Her soruyu retrieve edip sonucu metrics.py'nin beklediği şekle getirir.
+
+    domain_filtresi_uygula=False: golden set kayıtlarındaki 'domain' alanı
+    YOK SAYILIR, filtresiz (karma korpus) retrieval yapılır.
+
+    NEDEN GEREKLİ (B4): golden set A0'da SADECE ai_tech varken donduruldu,
+    109 kaydın 109'u da domain='ai_tech' (doğrulandı). Bu bayrak olmadan
+    run_eval.py HER ZAMAN otomatik olarak ai_tech'e filtrelenmiş çalışır -
+    engineering korpusa girmiş olsa bile hiç görünmez.
+    """
     sonuclar = []
     toplam = len(kayitlar)
     for i, kayit in enumerate(kayitlar, start=1):
         linkler, skorlar = retrieve_et(
             soru_id=kayit["id"],
             soru=kayit["soru"],
-            domain=kayit.get("domain"),
+            domain=(kayit.get("domain") if domain_filtresi_uygula else None),
             top_k=top_k,
             esik=esik,
         )

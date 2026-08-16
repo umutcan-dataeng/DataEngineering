@@ -1,4 +1,3 @@
-import os
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -79,7 +78,7 @@ TOOL_ETIKETLERI = {
 }
 
 GEMINI_API_KEY = config.GEMINI_API_KEY
-GEMINI_LLM_API_KEY = os.getenv("GEMINI_LLM_API_KEY")   # eklendi
+GEMINI_LLM_API_KEY = config.GEMINI_LLM_API_KEY  # eklendi
 
 
 Settings.embed_model = GoogleGenAIEmbedding(

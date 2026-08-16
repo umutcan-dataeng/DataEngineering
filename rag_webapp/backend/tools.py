@@ -621,10 +621,6 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         MetadataFilters, MetadataFilter, FilterOperator, FilterCondition,
     )
 
-    # A3: EŞİK_DEĞERİ artık main.py'de global sabit değil, domain'e göre
-    # kalibre edilmiş değer domain_esiklerini_yukle() cache'inden okunuyor.
-    esik = domain_esigini_getir(domain)
-
     filtreler = []
     if domain:
         filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
@@ -642,14 +638,35 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
     if not nodes:
         return []
 
-    en_iyi_skor = max(node.score for node in nodes)
-    if en_iyi_skor < esik:
-        return []
-
+    # A3 + B4: eşik artık ÇAĞRI PARAMETRESİNDEN değil, HER NODE'UN KENDİ
+    # domain'inden okunuyor.
+    #
+    # Neden: korpus artık karma (ai_tech esik=0.6, engineering esik=0.5).
+    # Agent `domain` argümanını vermezse eski kod _VARSAYILAN_ESIK=0.5'e
+    # düşüyordu - yani A3'te kalibre edilen 0.6 production'da çoğu sorguda
+    # hiç devreye girmiyordu. Ayrıca filtre yokken gelen 8 node farklı
+    # domainlerden gelebilir; tek sayıyla hepsini elemek A3'ün "her domain'in
+    # skor dağılımı farklı" tespitiyle çelişir.
+    #
+    # Eski `en_iyi_skor < esik -> []` bloğu KALDIRILDI: tek eşikte zaten
+    # gereksizdi (max geçemezse hiçbiri geçemez, alttaki döngü [] döndürürdü),
+    # karma eşikte ise hangi eşikle karşılaştırılacağının cevabı yok.
+    _esik_cache = {}
     sonuclar = []
+    elenen = 0
     for node in nodes:
-        if node.score < esik:
+        node_domain = node.metadata.get("domain") or domain
+        if node_domain not in _esik_cache:
+            _esik_cache[node_domain] = domain_esigini_getir(node_domain)
+        esik = _esik_cache[node_domain]
+
+        # node.score None olabilir (hybrid/RRF gibi bazı retriever
+        # konfigürasyonlarında skor gelmez) - None ile karşılaştırma
+        # TypeError fırlatır, güvenli tarafta eliyoruz.
+        if node.score is None or node.score < esik:
+            elenen += 1
             continue
+
         meta = node.metadata
         sonuclar.append({
             "title": meta.get("title"),
@@ -659,6 +676,10 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
             "source": meta.get("source"),
             "icerik_ozeti": node.text[:1500],
         })
+
+    print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} | "
+          f"gelen={len(nodes)} geçen={len(sonuclar)} elenen={elenen} | "
+          f"eşikler={_esik_cache}")
     return sonuclar
 
 

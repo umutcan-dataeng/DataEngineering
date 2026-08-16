@@ -57,10 +57,11 @@ def rapor_uret(sonuclar: list[dict]) -> tuple[pd.DataFrame, dict]:
     return tip_bazli, ozet
 
 
-def baseline_yaz(ozet: dict, konfig: dict) -> str:
+def baseline_yaz(ozet: dict, konfig: dict, etiket: str = None) -> str: 
     os.makedirs(BASELINE_DIZIN, exist_ok=True)
     tarih = datetime.date.today().isoformat()
-    yol = os.path.join(BASELINE_DIZIN, f"{tarih}_baseline.json")
+    dosya_adi = f"{tarih}_{etiket}_baseline.json" if etiket else f"{tarih}_baseline.json"
+    yol = os.path.join(BASELINE_DIZIN, dosya_adi)
     icerik = {
         "tarih": datetime.datetime.now().isoformat(timespec="seconds"),
         "konfigurasyon": konfig,
@@ -97,6 +98,11 @@ def main():
     p.add_argument("--esik", type=float, default=0.5)
     p.add_argument("--baseline-kaydet", action="store_true")
     p.add_argument("--karsilastir", default=None)
+    p.add_argument("--domain-filtresiz", action="store_true",
+                   help="Golden set kayıtlarındaki domain etiketini yok sayar, "
+                        "filtresiz/karma korpus retrieval yapar (B4-0, B4-1 için)")
+    p.add_argument("--etiket", default=None,
+                   help="Baseline dosya adına eklenir (örn. b4-0)")
     p.add_argument("--gate", type=float, default=None,
                    help=f"{ANA_METRIK} bu değerin altındaysa exit code 1")
     p.add_argument("--detay", action="store_true", help="Başarısız soruları listele")
@@ -105,7 +111,10 @@ def main():
     kayitlar = golden_set_yukle(args.golden_set)
     print(f"{len(kayitlar)} soru yüklendi. top_k={args.top_k}, eşik={args.esik}\n")
 
-    sonuclar = golden_set_kostur(kayitlar, top_k=args.top_k, esik=args.esik)
+    sonuclar = golden_set_kostur(
+        kayitlar, top_k=args.top_k, esik=args.esik,
+        domain_filtresi_uygula=not args.domain_filtresiz,
+    )
     tip_bazli, ozet = rapor_uret(sonuclar)
 
     print("\n=== TİP BAZINDA ===")
@@ -132,13 +141,14 @@ def main():
         "vector_table": config.VECTOR_TABLE_NAME,
         "top_k": args.top_k,
         "esik": args.esik,
-        "chunking": "SentenceSplitter(1024, 200)",
+        "domain_filtresi_uygula": not args.domain_filtresiz,
+        "chunking": "SentenceSplitter(1024/2048, 200) - karma (news/full_paper)",
         "retrieval": "dense-only",
         "golden_set_soru_sayisi": len(kayitlar),
     }
 
     if args.baseline_kaydet:
-        yol = baseline_yaz(ozet, konfig)
+        yol = baseline_yaz(ozet, konfig, etiket=args.etiket)
         print(f"\nBaseline kaydedildi: {yol}")
 
     if args.karsilastir:

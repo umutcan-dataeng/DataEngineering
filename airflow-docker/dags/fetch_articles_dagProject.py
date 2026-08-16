@@ -54,7 +54,7 @@ def embed_ve_kaydet():
     from airflow.sdk import Variable
     from llama_index.core import Document, VectorStoreIndex, StorageContext
     from llama_index.core.node_parser import SentenceSplitter
-    from llama_index.core.schema import TextNode
+    from llama_index.core.schema import TextNode, NodeRelationship
     from llama_index.vector_stores.postgres import PGVectorStore
     from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
     from llama_index.llms.google_genai import GoogleGenAI
@@ -91,12 +91,20 @@ def embed_ve_kaydet():
         toplam_chunk metadata'sı ekler. MODÜL SEVİYESİNDE tanımlı olmalı -
         fonksiyon içinde tanımlanırsa worker'lara dağıtılırken pickle/closure
         hatası veriyor (daha önce doğrulanmış bir sorun).
+
+        DÜZELTME (B4 öncesi): gruplama anahtarı artık `ref_doc_id or node_id`.
+        Elle üretilen TextNode'larda SOURCE relationship kurulmazsa ref_doc_id
+        None döner; eskiden TÜM bu node'lar tek `None` grubuna düşüyor ve
+        toplam_chunk yanlış hesaplanıyordu. Asıl düzeltme aşağıda
+        (belge_tipine_gore_chunkla içinde relationship kuruluyor), bu satır
+        ikinci savunma katmanı - ileride başka bir yerde elle node üretilirse
+        sessizce bozulmasın.
         """
         def __call__(self, nodes, **kwargs):
             gruplar = defaultdict(list)
             for node in nodes:
-                gruplar[node.ref_doc_id].append(node)
-            for ref_doc_id, ilgili_nodelar in gruplar.items():
+                gruplar[node.ref_doc_id or node.node_id].append(node)
+            for grup_anahtari, ilgili_nodelar in gruplar.items():
                 toplam = len(ilgili_nodelar)
                 for i, node in enumerate(ilgili_nodelar):
                     node.metadata["chunk_index"] = str(i)
@@ -234,8 +242,24 @@ def embed_ve_kaydet():
         doc_type = document.metadata.get("doc_type", "news")
         baslik = document.metadata.get("title", "")[:55]
         if doc_type == "abstract_only":
-            print(f"    [{baslik}] abstract_only -> 1 chunk (bölünmedi)")
-            return [TextNode(text=document.text, metadata=document.metadata)]
+            # DÜZELTME (B4 öncesi): elle TextNode üretirken SOURCE relationship'i
+            # de kurmak ZORUNLU. Aksi halde node.ref_doc_id None kalır ve:
+            #   1) ChunkSirasiEkle tüm abstract'ları tek grupta toplar,
+            #   2) pgvector'a ref_doc_id NULL yazılır,
+            #   3) dedup haritası (metadata_->>'ref_doc_id') bu makaleyi HİÇ
+            #      göremez -> makale HER DAG çalışmasında yeniden embed edilir
+            #      (kalıcı RPD sızıntısı).
+            # as_related_node_info(), document.doc_id'yi (= link) taşıyan bir
+            # RelatedNodeInfo üretir; SentenceSplitter'ın kendi node'larına
+            # kurduğu ilişkinin birebir aynısı.
+            #
+            # metadata=dict(...) ile KOPYA veriyoruz: aynı dict referansı
+            # paylaşılırsa ChunkSirasiEkle'nin node'a yazdığı chunk_index,
+            # document.metadata'yı da mutate eder.
+            node = TextNode(text=document.text, metadata=dict(document.metadata))
+            node.relationships[NodeRelationship.SOURCE] = document.as_related_node_info()
+            print(f"    [{baslik}] abstract_only -> 1 chunk (bölünmedi, ref_doc_id={node.ref_doc_id})")
+            return [node]
 
         aktif_splitter = splitter_full_paper if doc_type == "full_paper" else splitter_news
         nodes = aktif_splitter.get_nodes_from_documents([document])
