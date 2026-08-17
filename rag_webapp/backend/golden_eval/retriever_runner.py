@@ -56,7 +56,11 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 # eklemişti, tools.py oradan görünür.
 import tools as _tools_modul
 
-from tools import _sparse_ara, _rrf_birlestir, domain_hibrit_ayarini_getir, domain_esiklerini_yukle
+from tools import (
+    _sparse_ara, _rrf_birlestir, _rerank_ile_sirala,
+    domain_hibrit_ayarini_getir, domain_rerank_ayarini_getir,
+    domain_esiklerini_yukle,
+)
 
 _tools_modul.PG_BAGLANTI = _PG_BAGLANTI
 
@@ -148,22 +152,29 @@ def retrieve_et(
     top_k: int = 10,
     esik: float = 0.5,
     hibrit: bool | None = False,
+    rerank: bool | None = False,
     rrf_aday_sayisi: int = 20,
 ) -> tuple[list[str], list[float]]:
     """
     tools.py'deki makale_ara ile AYNI mantığı uygular, parametreleri dışarıdan
     alır (eşik/top_k sweep'i mümkün olsun diye).
 
-    hibrit=False: dense-only (eski davranış, tüm sorularda).
-    hibrit=True: hibrit (dense+BM25/RRF), tüm sorularda ZORLA.
-    hibrit=None: C1 - OTOMATİK. tools.py'deki makale_ara ile BİREBİR aynı karar:
-    domain_hibrit_ayarini_getir(domain) çağrılır - domains.yml'de o domain
-    hibrit_kullan=true ise hibrit, değilse (ya da domain verilmemişse) dense-only.
-    Karma/production-taklidi koşumlar (örn. hem ai_tech hem engineering içeren
-    bir golden set) için doğru mod budur.
+    hibrit/rerank=False: kapalı (tüm sorularda).
+    hibrit/rerank=True: açık, ZORLA (tüm sorularda).
+    hibrit/rerank=None: OTOMATİK - domains.yml'deki hibrit_kullan/rerank_kullan
+    bayrağına göre domain başına karar (tools.py'deki makale_ara ile BİREBİR
+    aynı mantık, C1 ve C2 kalibrasyonu).
+
+    Rerank, hem dense-only hem hibrit YOLUNDA da uygulanabilir - tools.py'deki
+    makale_ara ile aynı sırada: adaylar toplanır (dense veya dense+RRF), SONRA
+    top_k'ya kırpmadan ÖNCE rerank uygulanır, EN SON top_k'ya kırpılır.
+
+    Döndürür: (link_listesi, skor_listesi) - sıralı, chunk seviyesinde.
     """
     if hibrit is None:
         hibrit = domain_hibrit_ayarini_getir(domain) if domain else False
+    if rerank is None:
+        rerank = domain_rerank_ayarini_getir(domain) if domain else False
 
     filtreler = []
     if domain:
@@ -176,70 +187,75 @@ def retrieve_et(
     )
 
     bundle = QueryBundle(query_str=soru, embedding=soru_embed(soru_id, soru))
+    aday_sayisi = rrf_aday_sayisi if (hibrit or rerank) else top_k
 
-    if not hibrit:
-        retriever = _index.as_retriever(similarity_top_k=top_k, filters=metadata_filters)
-        nodes = retriever.retrieve(bundle)
-
-        if not nodes:
-            return [], []
-
-        en_iyi_skor = max(n.score for n in nodes)
-        if en_iyi_skor < esik:
-            return [], []
-
-        linkler, skorlar = [], []
-        for n in nodes:
-            if n.score < esik:
-                continue
-            linkler.append(n.metadata.get("link"))
-            skorlar.append(round(float(n.score), 4))
-        return linkler, skorlar
-
-    # --- Hibrit yol (C1) ---
-    retriever = _index.as_retriever(similarity_top_k=rrf_aday_sayisi, filters=metadata_filters)
+    retriever = _index.as_retriever(similarity_top_k=aday_sayisi, filters=metadata_filters)
     dense_nodes = retriever.retrieve(bundle)
     dense_node_id_sirali = [n.node_id for n in dense_nodes]
     dense_node_haritasi = {n.node_id: n for n in dense_nodes}
 
-    sparse_node_id_sirali = _sparse_ara(soru, top_k=rrf_aday_sayisi, domain=domain, source=source)
+    if not hibrit:
+        # --- Dense-only aday havuzu ---
+        if not dense_node_id_sirali:
+            return [], []
+        en_iyi_skor = max(n.score for n in dense_nodes)
+        if en_iyi_skor < esik:
+            return [], []
+        rrf_skorlari = None
+        rrf_sirali_id_ler = dense_node_id_sirali
+        ek_node_verileri = {}
+    else:
+        # --- Hibrit aday havuzu (C1) ---
+        sparse_node_id_sirali = _sparse_ara(soru, top_k=rrf_aday_sayisi, domain=domain, source=source)
 
-    if not dense_node_id_sirali and not sparse_node_id_sirali:
-        return [], []
+        if not dense_node_id_sirali and not sparse_node_id_sirali:
+            return [], []
 
-    rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
-    rrf_sirali_id_ler = sorted(rrf_skorlari, key=lambda nid: rrf_skorlari[nid], reverse=True)
+        rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
+        rrf_sirali_id_ler = sorted(rrf_skorlari, key=lambda nid: rrf_skorlari[nid], reverse=True)
 
-    # Sparse-only node'lar için metadata DB'den ayrıca çekilmeli
-    eksik_node_idler = [nid for nid in rrf_sirali_id_ler if nid not in dense_node_haritasi]
-    ek_node_verileri = {}
-    if eksik_node_idler:
-        conn = psycopg2.connect(**_PG_BAGLANTI)
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT node_id, metadata_ FROM data_article_embeddings WHERE node_id = ANY(%s)",
-            (eksik_node_idler,),
-        )
-        satirlar = cur.fetchall()
-        cur.close()
-        conn.close()
-        for node_id, metadata in satirlar:
-            ek_node_verileri[node_id] = metadata
+        eksik_node_idler = [nid for nid in rrf_sirali_id_ler if nid not in dense_node_haritasi]
+        ek_node_verileri = {}
+        if eksik_node_idler:
+            conn = psycopg2.connect(**_PG_BAGLANTI)
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT node_id, text, metadata_ FROM data_article_embeddings WHERE node_id = ANY(%s)",
+                (eksik_node_idler,),
+            )
+            satirlar = cur.fetchall()
+            cur.close()
+            conn.close()
+            for node_id, text, metadata in satirlar:
+                ek_node_verileri[node_id] = {"text": text, "metadata": metadata}
+
+    # --- C2: Rerank (opsiyonel) ---
+    if rerank:
+        aday_listesi = []
+        for node_id in rrf_sirali_id_ler:
+            if node_id in dense_node_haritasi:
+                n = dense_node_haritasi[node_id]
+                aday_listesi.append({"node_id": node_id, "text": n.text})
+            elif node_id in ek_node_verileri:
+                aday_listesi.append({"node_id": node_id, "text": ek_node_verileri[node_id]["text"]})
+        siralanmis = _rerank_ile_sirala(soru, aday_listesi)
+        rrf_sirali_id_ler = [a["node_id"] for a in siralanmis]
 
     linkler, skorlar = [], []
     for node_id in rrf_sirali_id_ler[:top_k]:
         if node_id in dense_node_haritasi:
             node = dense_node_haritasi[node_id]
-            # tools.py'deki makale_ara ile AYNI mantık: skor None İSE de ele.
-            # Önceki hali (None ise geçir) production'la ters yönde çalışıyordu.
             if node.score is None or node.score < esik:
                 continue
             linkler.append(node.metadata.get("link"))
-            skorlar.append(round(float(rrf_skorlari[node_id]), 6))
+            skor_kaynagi = rrf_skorlari[node_id] if rrf_skorlari is not None else node.score
+            skorlar.append(round(float(skor_kaynagi), 6))
         else:
-            meta = ek_node_verileri.get(node_id) or {}
+            veri = ek_node_verileri.get(node_id) or {}
+            meta = veri.get("metadata") or {}
             linkler.append(meta.get("link"))
-            skorlar.append(round(float(rrf_skorlari[node_id]), 6))
+            skor_kaynagi = rrf_skorlari[node_id] if rrf_skorlari is not None else 0.0
+            skorlar.append(round(float(skor_kaynagi), 6))
 
     return linkler, skorlar
 
@@ -266,6 +282,7 @@ def golden_set_kostur(
     ilerleme: bool = True,
     domain_filtresi_uygula: bool = True,
     hibrit: bool | None = False,
+    rerank: bool | None = False,
 ) -> list[dict]:
     """
     Her soruyu retrieve edip sonucu metrics.py'nin beklediği şekle getirir.
@@ -288,6 +305,7 @@ def golden_set_kostur(
             top_k=top_k,
             esik=esik,
             hibrit=hibrit,
+            rerank=rerank,
         )
         sonuclar.append({
             "id": kayit["id"],

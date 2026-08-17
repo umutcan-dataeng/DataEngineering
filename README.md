@@ -2,7 +2,7 @@
 
 Makale toplama → dönüştürme → embedding → RAG (soru-cevap) uçtan uca veri mühendisliği projesi.
 
-İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş **golden set**'lerle ölçülür; retrieval eşiği ve **hibrit arama** (dense + BM25/RRF) domain bazında kalibre edilir. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı bir admin panelinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
+İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş **golden set**'lerle ölçülür; retrieval eşiği, **hibrit arama** (dense + BM25/RRF) ve **cross-encoder reranking** domain bazında kalibre edilir. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı bir admin panelinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
 
 ---
 
@@ -33,6 +33,7 @@ pgvector (articles_vectordb) ──► rag_webapp
    ├─ data_article_embeddings   # chunk + vektör (LlamaIndex yönetir)
    │    └─ text_search tsvector (GENERATED ALWAYS ... STORED) + GIN index
    │       ↳ C1 hybrid search: dense (pgvector) + BM25 (tsvector) → RRF (k=60)
+   │       ↳ C2 reranking: bge-reranker-v2-m3 (cross-encoder, CPU, imaja gömülü)
    ├─ conversations / messages  # kalıcı sohbet geçmişi, kaynaklar, araçlar, geri bildirim
    ├─ genel_cache               # özet cache'i
    ├─ gunluk_kullanim           # webapp'in günlük istek + token sayacı
@@ -91,8 +92,8 @@ ArticlesPipeline/
 │   │   │   ├── soru_uret.py            # golden set TASLAĞI üretir (elle gözden geçirilir)
 │   │   │   ├── kontaminasyon_analizi.py# domain filtresizken kaç sonuç yanlış domain'den geliyor
 │   │   │   └── baselines/              # dondurulmuş metrik anlık görüntüleri
-│   │   ├── requirements.txt
-│   │   ├── Dockerfile
+│   │   ├── requirements.txt  # + sentence-transformers (C2 reranker)
+│   │   ├── Dockerfile        # CPU-only torch + build-time reranker indirmesi (HF_HOME)
 │   │   ├── pytest.ini
 │   │   ├── .env.example
 │   │   └── tests/            # pytest (79 test)
@@ -170,7 +171,7 @@ Testler pipeline'da ayrı bir task olarak çalışır; başarısız olursa embed
 
 | Tool | İş |
 |---|---|
-| `makale_ara` | Konu bazlı arama. Domain'e göre **dense-only** ya da **hibrit (dense + BM25/RRF)** çalışır (aşağıdaki C1 başlığı); her iki yolda da 20 aday çekilir, eşikten geçen ilk **8**'i döner. Skor eşiği **domain'e göre** okunur (`domains.yml` → `esik`, tanımsızsa 0.5). `domain` (`EQ`) / `source` (`CONTAINS`) filtreleri LlamaIndex `MetadataFilters` (`AND`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez |
+| `makale_ara` | Konu bazlı arama. Domain'e göre **dense-only** ya da **hibrit (dense + BM25/RRF)** çalışır (C1), ardından yine domain'e göre opsiyonel **cross-encoder rerank** uygulanır (C2); her yolda da 20 aday çekilir, eşikten geçen ilk **8**'i döner. Skor eşiği **domain'e göre** okunur (`domains.yml` → `esik`, tanımsızsa 0.5). `domain` (`EQ`) / `source` (`CONTAINS`) filtreleri LlamaIndex `MetadataFilters` (`AND`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez |
 | `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri |
 | `makale_sayisi` | Kriterlere uyan makale sayısı (tarih, domain, source, konu) |
 | `makaleleri_ozetle` | Hiyerarşik özet (chunk → makale); ≤20 makalede tam güç, üstünde hafif mod; sonuçlar `genel_cache`'te saklanır |
@@ -223,6 +224,35 @@ Cevapla birlikte hangi tool'ların çalıştığı da (`kullanilan_toollar`) dö
 
 **`kullanici_talimati`:** Kullanıcının üslup/format tercihi (maks. 300 karakter) sistem prompt'una eklenir; çekirdek grounding kurallarını geçersiz kılamayacağı prompt'ta açıkça belirtilir.
 
+#### Retrieval hattı — katmanlar (Faz C özeti)
+
+Bir soru cevaba dönüşene kadar geçtiği yol, Faz C'den sonra şu katmanlı yapıda:
+
+```
+kullanıcı sorusu
+   │
+   ├─ (C4) çok-konulu / karşılaştırmalı soru mu?  ── evet ──┐
+   │        agent makale_ara'yı HER KONU İÇİN AYRI çağırır  │  (her konu için
+   │                                                        │   aşağıdaki hat
+   ▼ hayır (tek konu)                                       │   bir kez işler)
+makale_ara(sorgu, domain?, source?)  ◄────────────────────── ┘
+   │
+   ├─ domains.yml → hibrit_kullan ?
+   │     false / domain=None →  dense (pgvector cosine, 20 aday)
+   │     true              →  dense (20) + BM25/tsvector (20)  →  RRF (k=60)
+   │
+   ├─ domains.yml → rerank_kullan ?
+   │     false / domain=None →  sıralama olduğu gibi kalır
+   │     true              →  cross-encoder (bge-reranker-v2-m3) adayları YENİDEN sıralar
+   │                          (top_k'ya kırpmadan ÖNCE — rerank'ın işi burada görünür)
+   │
+   ├─ eşik (domains.yml → esik) YALNIZCA dense skoruna uygulanır
+   ▼
+top_k = 8 sonuç  →  agent  →  LLM sentezi (grounding kuralları altında)
+```
+
+İki karar noktası da (`hibrit_kullan`, `rerank_kullan`) **domain başına** `domains.yml`'den okunur ve `domain` verilmemişse (agent filtre seçmediyse) ikisi de **kapalı**/güvenli varsayılana düşer. Aynı sıra `golden_eval/retriever_runner.py`'de birebir taklit edilir.
+
 #### Hibrit arama — BM25/tsvector + RRF (Faz C1)
 
 Dense (embedding) arama tek başına yetmiyordu: B4-4 ölçümünde engineering golden set'inde recall@5 = 0.10'da kaldı. Sebep embedding'in doğası — "genel temayı" yakalıyor ama `OpenCodeReview`, `N2NMatcher` gibi **korpusa özgü özel isimleri** ayırt edemiyor; o terimi içeren makale ile aynı temadaki onlarca makale vektör uzayında neredeyse eşit uzaklıkta duruyor. BM25 bunun tam tersi: anlamı bilmez, nadir kelimeyi kesin eşleştirir.
@@ -249,6 +279,63 @@ engineering'de recall@5 ~5 katına çıktı; ai_tech'te MRR **0.16 düştü**. a
 
 **Eşik nasıl uygulanıyor?** RRF skoru (~0.03) ile cosine skoru (0.5–0.7) tamamen farklı ölçekler; `domains.yml`'deki `esik` değerleri cosine için kalibre edildi. Bu yüzden eşik **yalnızca dense skoruna** uygulanır, RRF sadece **sıralama** için kullanılır — eleme için değil. Sparse-only bulunan bir node'un cosine skoru bilinmediği için elenmez (kesin kelime eşleşmesi zaten güçlü bir sinyaldir); bu node'ların metadata'sı `data_article_embeddings`'ten ayrıca çekilir.
 
+#### Reranking — cross-encoder (Faz C2)
+
+C1 "doğru makaleyi adaylar arasına sokar", C2 "adaylar arasında en iyisini öne çıkarır". Hibrit arama engineering'de recall@5'i 0.10 → 0.54'e taşıdı ama MRR 0.35'te kaldı: doğru makale listedeydi, **yanlış sırada**. Cross-encoder (bi-encoder'ın aksine) soruyu ve chunk metnini **birlikte** bir transformer'dan geçirir, tek bir ilgililik skoru üretir — pahalıdır, o yüzden tüm korpusa değil yalnızca C1'in bulduğu ~20 adaya uygulanır.
+
+**Model:** `BAAI/bge-reranker-v2-m3`, `sentence-transformers` `CrossEncoder` ile (`max_length=512`). Ağırlıklar FP32, imajdaki HF cache'i ölçüldüğünde **~2,2 GB** (`du -sh /app/.hf_cache`). CPU'da `use_fp16` bir avantaj sağlamadığı için kullanılmıyor.
+
+> `Dockerfile`'daki yorum satırında model boyutu "~1.1GB" yazıyor — ölçülen değer (2,2 GB) bunun üstünde; yorum güncellenmemiş.
+
+**Neden yerel model, neden Cohere Rerank değil?** Cohere'in ücretsiz katmanı ayda 1000 çağrı ile sınırlı **ve** resmî olarak production kullanımına kapalı (trial key). Golden set'in tek koşumu bile 40–109 soru × birden çok deneme demek; bu kota ölçüm döngüsünü kaldırmıyor, üretimde ise zaten kullanılamıyor. Yerel CPU modeli tek seferlik imaj maliyetiyle sınırsız çağrı veriyor.
+
+**Fonksiyonlar (`tools.py`)**
+
+| Fonksiyon | İş |
+|---|---|
+| `_reranker_yukle` | Modeli **ilk kullanımda** yükler (lazy), sonra modül seviyesinde `_reranker`'da tutar. Import anında yüklenmez — `pytest` gibi `tools.py`'yi import eden ama retrieval yapmayan bağlamlarda gigabaytlık model boşuna belleğe alınmasın diye |
+| `_rerank_ile_sirala` | `[{node_id, text}, ...]` adaylarını `(soru, metin)` çiftleri hâlinde `predict` eder, skora göre azalan sıralar. Skor **ayrı bir alan** (`rerank_skoru`) — cosine/RRF skorlarıyla karıştırılıp eşik elemesine sokulmaz, yalnızca bu fonksiyonun içinde sıralama için kullanılır. Metin `[:2000]` karakterle kırpılır, model ayrıca 512 token'da kendi kırpmasını yapar |
+| `domain_rerank_ayarini_getir` | `domains.yml` → `rerank_kullan` bayrağını okur; domain yoksa/bilinmiyorsa `False` |
+
+**Ölçülen etki** (`golden_set_engineering.jsonl`, 40 soru / 35 pozitif, `esik=0.5`, `top_k=10`; ikisi de hibrit yolda):
+
+| Metrik | C1 (hibrit, rerank yok) | C2 (hibrit + rerank) | Delta |
+|---|---|---|---|
+| MRR | 0.3479 | **0.5905** | +%70 |
+| precision@5 | 0.1900 | **0.3781** | +%99 |
+| recall@5 | 0.5381 | 0.5667 | +0.03 |
+| nDCG@5 | 0.3763 | **0.5688** | +0.19 |
+
+Recall'un neredeyse sabit kalması **beklenen** davranış: rerank yeni doküman getirmez, mevcut aday havuzunu yeniden sıralar. Recall'ı C1 sağladı, C2 sıralamayı/precision'ı iyileştiriyor.
+
+`ai_tech`'te `rerank_kullan: false` bırakıldı ve **sıfır regresyon** doğrulandı: `--hibrit-mod otomatik --rerank-mod otomatik` ile koşulan `2026-08-17_c2-aitech-oto_baseline.json`, C1 baseline'ı (`2026-08-17_c1-aitech-oto_baseline.json`) ile **bit-bit aynı** (MRR 0.9184, recall@5 0.9787). Yani bayrak kapalıyken kod yolu gerçekten değişmiyor.
+
+#### Contextual Retrieval — değerlendirildi, **ertelendi** (Faz C3)
+
+Anthropic'in "Contextual Retrieval" yaklaşımı (her chunk'a, embed edilmeden önce LLM ile belge bağlamını özetleyen kısa bir önek eklemek) roadmap'te C3 olarak duruyordu; **bilinçli olarak ertelendi** — denenip başarısız olduğu için değil, maliyet/fayda dengesi bu proje için tutmadığı için:
+
+- **Fayda örtüşüyor.** Anthropic'in kendi ölçümünde contextual retrieval'ın tek başına katkısı büyük ölçüde, C1+C2'nin (hibrit + rerank) hâlihazırda kapattığı alanla aynı yere denk geliyor — bizde bu iki katman zaten ölçülmüş bir kazanç verdi.
+- **Maliyet ekonomisi taşınmıyor.** Anthropic'in maliyet hesabı **prompt caching**'e dayanıyor (kendi API'sine özgü); bu projenin LLM'i Gemini ve orada aynı ekonomi yok.
+- **Kota.** Her chunk için embed öncesi bir LLM çağrısı demek — korpus ölçeği ölçüldüğünde **2827 chunk / 364 makale** (2026-08-17, `SELECT COUNT(*), COUNT(DISTINCT metadata_->>'link') FROM data_article_embeddings`) tek bir yeniden-indeksleme koşumu günlük free-tier kotasını (`GEMINI_GUNLUK_LIMIT = 500` RPD) tek başına aşar.
+- **Kalıcı gider.** Tek seferlik değil: her yeni makale eklendiğinde tekrarlayan bir maliyet kalemi olur.
+
+Küçük ve büyük ölçüde örtüşen bir kazanç için kalıcı bir maliyet kabul edilmedi. Karar, kota tablosu ya da fiyatlandırma değişirse yeniden açılabilir.
+
+#### Sorgu ayrıştırma (Faz C4)
+
+Karşılaştırmalı sorularda ("X ile Y'yi karşılaştır") tek bir birleşik embedding sorgusu iki konu arasında bocalıyor ve genelde birini kaçırıyordu. Çözüm **yeni bir tool ya da endpoint değil** — `FunctionAgent` zaten çok adımlı tool çağrısı yapabiliyordu; eksik olan "ne zaman bölmeli" kararıydı. `main.py` → `agent_olustur()` içindeki `cekirdek_kurallar` sistem prompt'una **SORGU AYRIŞTIRMA** talimatı eklendi: agent çok-konulu/karşılaştırmalı sorularda `makale_ara`'yı her konu için **ayrı ayrı** çağırır, sonuçları tek bir karşılaştırmalı cevapta birleştirir. Talimat, tek konulu basit sorularda kuralın geçersiz olduğunu açıkça söyler — gereksiz sorgu parçalanmasını önlemek için.
+
+**Doğrulama — canlı test, golden eval değil.** `golden_eval` `main.py`'yi bilinçli olarak import etmez (retrieval'ı ölçer, agent davranışını değil), dolayısıyla bu değişiklik golden set ile ölçülemez. Bunun yerine canlı sistemde doğrulandı: "OpenCodeReview ile CAPRI sistemini karşılaştır" sorusunda backend log'unda **iki ayrı** `makale_ara` çağrısı göründü —
+
+```
+[MAKALE_ARA] sorgu='OpenCodeReview' | filtre_domain=None | hibrit=False rerank=False | dense=20 ... geçen=8
+[MAKALE_ARA] sorgu='CAPRI system'   | filtre_domain=None | hibrit=False rerank=False | dense=20 ... geçen=8
+```
+
+— ve cevap iki sistemi birbirine karıştırmadan, ayrı ayrı anlattı. Aynı log'daki `filtre_domain=None` ayrıca bilinen bir boşluğu gösteriyor: agent kendiliğinden bir domain seçmediği için bu çağrılar hibrit/rerank'tan **yararlanamadan** dense-only yola düşüyor. Domain'in isteğe iliştirilmesi Faz D1'in (domain seçici) konusu.
+
+#### Backend altyapı notları
+
 **İki ayrı Gemini anahtarı:** Sistem iki farklı API anahtarı kullanır ve bunlar bilinçli olarak ayrıdır:
 
 | Anahtar | Nerede | Ne için |
@@ -260,13 +347,29 @@ engineering'de recall@5 ~5 katına çıktı; ai_tech'te MRR **0.16 düştü**. a
 
 **Şema migrasyonu:** `tools.py` içindeki `SEMA_SQL` tüm tabloları ve sonradan eklenen sütunları `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` ile tanımlar. `migrasyonlari_calistir()` uygulama açılışında (`@app.on_event("startup")`) çalışır — yeni bir sütun/tablo için elle `psql` komutu çalıştırmaya gerek yoktur.
 
+**İmaj ve bağımlılıklar (`Dockerfile`, `requirements.txt`):** C2 ile birlikte `requirements.txt`'e `sentence-transformers==3.3.1` eklendi. `Dockerfile`'da üç ayrıntı bilinçli:
+
+1. **CPU-only torch ayrı ve önce kurulur** — `pip install torch --index-url https://download.pytorch.org/whl/cpu`. `sentence-transformers` doğrudan `requirements.txt` üzerinden kurulsaydı pip varsayılan **CUDA** wheel'ini çekerdi (birkaç GB), GPU'suz bir container'da tamamen ölü ağırlık. Torch'un önce kurulması, sonraki adımın zaten kurulu CPU sürümünü bulup üzerine yeniden indirmemesini sağlar.
+2. **`ENV HF_HOME=/app/.hf_cache`** — Hugging Face indirmeleri imaj içindeki sabit bir klasöre iner.
+3. **Model build-time'da indirilir** — `RUN python -c "... CrossEncoder('BAAI/bge-reranker-v2-m3')"`. Böylece container her başladığında/restart olduğunda ağa çıkmadan, gecikmesiz hazır olur. Bedeli: **imaj ~2,2 GB büyür ve ilk `docker compose build` belirgin şekilde uzar** (model indirmesi build'in parçası). Tek makinelik bir docker-compose kurulumunda bu modeli imaja gömmek doğru takas; volume-mount cache asıl olarak çok daha büyük modellerde (10 GB+ LLM) tercih edilir.
+
+Yeniden build gerektiren durum: `requirements.txt` ya da `Dockerfile` değişince `docker compose build rag-backend` (model katmanı cache'ten gelir, sadece ilk seferde iner).
+
 **Yapılandırma (`config.py`):** Backend'in tüm ortam değişkenleri tek bir modülde toplanır; `main.py` ve `tools.py` doğrudan `os.getenv` çağırmaz, `config`'ten okur. pgvector bağlantısı (`PG_BAGLANTI`), Gemini model/boyut/kota ayarları, admin token süresi, Databricks host/token, `domains.yml` yolu, CORS listesi ve vektör tablosu adı buradan gelir. Varsayılanlar koda gömülüdür, `.env` ile ezilir.
 
 **CORS:** `ALLOWED_ORIGINS` virgülle ayrılmış bir origin listesidir; belirtilmezse yalnızca `file://` ile açılan yerel arayüze izin verilir (tarayıcı bu durumda `Origin: null` gönderir, `config.py` bunu `file://null` anahtar kelimesiyle karşılar). Artık `allow_origins=["*"]` kullanılmıyor.
 
 **Eşzamanlı kullanıcı izolasyonu:** Aktif sohbetin kimliği modül seviyesinde global bir değişkende değil, `contextvars.ContextVar` içinde tutulur (`tools.py` → `_aktif_conversation_id`). Her istek kendi bağlamını gördüğü için, eşzamanlı iki kullanıcının `oncul_kaynagi_ozetle` çağrıları birbirinin kaynak listesini görmez. `doğrula` komutunun kullandığı bağlam ve son cevap depoları da `conversation_id` anahtarlıdır.
 
-**`domains.yml` şeması (`domain_schema.py`):** Admin panelinden kaydedilen YAML, Databricks'e yazılmadan önce pydantic ile doğrulanır — daha önce yalnızca sözdizimi (`yaml.safe_load`) kontrol ediliyordu, yanlış alan adı veya geçersiz `type` sessizce kaydediliyordu. Her kaynak tipinin kendi zorunlu alanı vardır: `rss_scrape` → `content_container_class`, `arxiv_api` → `arxiv_category`. Böylece hatalı bir kaynak, ingestion saatler sonra Databricks'te patladığında değil, kaydedilirken anında reddedilir. Her domain ayrıca iki kalibrasyon alanı taşır: `esik` (retrieval skor eşiği, 0.0–1.0, varsayılan 0.5 — Faz A3) ve `hibrit_kullan` (BM25/RRF hibrit arama açık mı, varsayılan `false` — Faz C1). İkisinin de varsayılanı var: yeni bir domain eklenip alanlar unutulursa şema hata fırlatmaz, güvenli/eski davranışa düşer.
+**`domains.yml` şeması (`domain_schema.py`):** Admin panelinden kaydedilen YAML, Databricks'e yazılmadan önce pydantic ile doğrulanır — daha önce yalnızca sözdizimi (`yaml.safe_load`) kontrol ediliyordu, yanlış alan adı veya geçersiz `type` sessizce kaydediliyordu. Her kaynak tipinin kendi zorunlu alanı vardır: `rss_scrape` → `content_container_class`, `arxiv_api` → `arxiv_category`. Böylece hatalı bir kaynak, ingestion saatler sonra Databricks'te patladığında değil, kaydedilirken anında reddedilir. Her domain ayrıca **üç** kalibrasyon alanı taşır:
+
+| Alan | Tip / varsayılan | Faz | Ne yapar |
+|---|---|---|---|
+| `esik` | `float`, 0.0–1.0, **0.5** | A3 | Retrieval skor eşiği; dense (cosine) skoru bunun altında kalan sonuçlar elenir |
+| `hibrit_kullan` | `bool`, **false** | C1 | Dense + BM25/RRF hibrit arama açık mı |
+| `rerank_kullan` | `bool`, **false** | C2 | Adaylara cross-encoder rerank uygulansın mı |
+
+Üçünün de varsayılanı var: yeni bir domain eklenip alanlar unutulursa şema hata fırlatmaz, güvenli/eski davranışa düşer (`domain_schema.py` → `Domain`).
 
 ```yaml
 schema_version: 1
@@ -274,33 +377,36 @@ domains:
   - name: ai_tech
     display_name: "AI & Teknoloji"
     esik: 0.6
-    hibrit_kullan: false      # kısa/tekrarlı haber korpusu — hibrit MRR'yi düşürüyor
+    hibrit_kullan: false      # kısa/tekrarlı haber korpusu — hibrit MRR'yi düşürüyor (C1)
+    rerank_kullan: false      # dense zaten MRR 0.92 — rerank'a yer yok, regresyon riski var (C2)
     sources:
       - name: techcrunch_ai
         type: rss_scrape
         url: "https://techcrunch.com/category/artificial-intelligence/feed/"
         content_container_class: "entry-content"
         paragraph_class: "wp-block-paragraph"
-      - name: arxiv_cs_se
-        type: arxiv_api
-        url: "http://export.arxiv.org/api/query"
-        arxiv_category: "cs.SE"
-        max_sonuc: 50
+      - name: arstechnica_ai
+        type: rss_scrape
+        url: "https://arstechnica.com/ai/feed"
+        content_container_class: "post-content"
+        paragraph_class: null
 
   - name: engineering
     display_name: "Mühendislik"
     esik: 0.5
-    hibrit_kullan: true       # yoğun teknik terminoloji — BM25 kesin terim eşleşmesi şart
+    hibrit_kullan: true       # yoğun teknik terminoloji — BM25 kesin terim eşleşmesi şart (C1)
+    rerank_kullan: true       # MRR 0.35 → 0.59, precision@5 0.19 → 0.38 (C2)
     sources:
       - name: arxiv_cs_se
         type: arxiv_api
         url: "http://export.arxiv.org/api/query"
         arxiv_category: "cs.SE"
+        max_sonuc: 30
 ```
 
-> Yukarıdaki değerler **şema örneğidir**. Gerçek `domains.yml` Databricks Volume'de durur, bu repoda kopyası yoktur — production'daki güncel `esik` / `hibrit_kullan` değerleri admin panelinin **Domains** sekmesinden teyit edilmelidir. `hibrit_kullan` değerleri (engineering `true`, ai_tech `false`) C1 ölçümleriyle ve `tools.py`/`domain_schema.py` yorumlarıyla doğrulandı; `esik` değerlerinin domain eşleşmesi (ai_tech 0.6 / engineering 0.5) kod yorumlarındaki "0.5, 0.6" ikilisiyle uyumlu ama repodan **birebir doğrulanamıyor** — panelden kontrol et.
+> Gerçek `domains.yml` Databricks Volume'de durur, bu repoda kopyası yoktur (`domain_example.yml` yalnızca referanstır). Yukarıdaki blok, **2026-08-17 tarihinde Databricks Files API'sinden okunan production dosyasının birebir yansımasıdır** (yorum satırları burada açıklama olarak eklendi) — `esik`, `hibrit_kullan` ve `rerank_kullan` değerlerinin üçü de doğrulanmıştır. Yine de canlı dosya admin panelinden değiştirilebildiği için, güncel durumu panelin **Domains** sekmesinden teyit et.
 
-Domain eşikleri **ve** hibrit bayrakları uygulama açılışında **bir kez** okunur (`domain_esiklerini_yukle()`, iki ayrı cache'i birlikte doldurur) — her `makale_ara` çağrısında Databricks'e HTTP isteği atmamak için. Panelden `domains.yml` güncellenirse yeni değerlerin devreye girmesi için `docker compose restart rag-backend` gerekir.
+Domain eşikleri, hibrit **ve** rerank bayrakları uygulama açılışında **bir kez** okunur (`domain_esiklerini_yukle()`, üç ayrı cache'i birlikte doldurur: `_domain_esikleri_cache` / `_domain_hibrit_cache` / `_domain_rerank_cache`) — her `makale_ara` çağrısında Databricks'e HTTP isteği atmamak için. Panelden `domains.yml` güncellenirse yeni değerlerin devreye girmesi için `docker compose restart rag-backend` gerekir.
 
 **Testler:** `rag_webapp/backend/tests/` altında 12 dosyada pytest ile **79 test** (`pytest --collect-only`, kontrol tarihi 2026-08-17) — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları, API endpoint'leri, `domains.yml` şema doğrulaması, domain eşikleri ve retrieval metrikleri kapsanır. `pytest.ini`'deki `addopts = -m "not eval"` sayesinde gerçek pgvector + Gemini gerektiren `eval` işaretli testler varsayılan koşumda atlanır.
 
@@ -362,7 +468,7 @@ Negatif sorular korpusta karşılığı olmayan sorulardır — doğru davranı�
 | Modül | İş |
 |---|---|
 | `metrics.py` | MRR, recall@k, precision@k, hit@k, nDCG@k, boş dönme oranı. Saf fonksiyonlar — DB/LLM/ağ bilmez, mock gerektirmez. Chunk'lar makale seviyesine indirilir (sıra korunarak tekilleştirme), yoksa tek makalenin 4 chunk'ı top-8'in yarısını yer ve metrik anlamını yitirir |
-| `retriever_runner.py` | Golden set'i gerçek pgvector index'inde koşturur. `main.py`'yi **import etmez** (FastAPI app + agent'ı ayağa kaldırmaya gerek yok); konteyner içi/host farkını `/.dockerenv` ile ayırıp portu (5433) kendisi seçer. C1'den beri hibrit yolu kopyalamıyor, `tools.py`'deki `_sparse_ara` / `_rrf_birlestir` / `domain_hibrit_ayarini_getir` fonksiyonlarını **doğrudan import eder** — eval ile production senkron kalsın diye — ve `domain_esiklerini_yukle()`'yi elle bir kez çağırır (startup event'i olmadığı için cache boş kalmasın) |
+| `retriever_runner.py` | Golden set'i gerçek pgvector index'inde koşturur. `main.py`'yi **import etmez** (FastAPI app + agent'ı ayağa kaldırmaya gerek yok); konteyner içi/host farkını `/.dockerenv` ile ayırıp portu (5433) kendisi seçer. C1/C2'den beri hibrit ve rerank yollarını kopyalamıyor, `tools.py`'deki `_sparse_ara` / `_rrf_birlestir` / `_rerank_ile_sirala` / `domain_hibrit_ayarini_getir` / `domain_rerank_ayarini_getir` fonksiyonlarını **doğrudan import eder** — eval ile production senkron kalsın diye — ve `domain_esiklerini_yukle()`'yi elle bir kez çağırır (startup event'i olmadığı için cache boş kalmasın). Katman sırası da `makale_ara` ile aynıdır: adaylar toplanır (dense ya da dense+RRF) → rerank → **en son** `top_k`'ya kırpılır |
 | `run_eval.py` | CLI: rapor üretir, baseline yazar/karşılaştırır, `--gate` ile eşik altına düşerse exit code 1 verir |
 | `esik_sweep.py` | Eşik adaylarını karşılaştırır. Her soru için pgvector'a **bir kez** gidilir (`esik=0.0`), adaylar bu ham skorlar üzerinde Python'da filtrelenir — 8×109 retrieval yerine 109 retrieval |
 | `soru_uret.py` | Golden set **taslağı** üretir; çıktı doğrudan kullanılmaz, elle gözden geçirilir. `--domain` ile tek bir domain'den örnekler (filtresiz örnekleme ai_tech ağırlığı yüzünden engineering'i neredeyse hiç seçmiyordu), `--metin-uzunluk` ile LLM'e verilen karakter sayısını ayarlar (akademik makalelerde ilk ~2000 karakter yazar/kurum bilgisiyle dolu). İki prompt şablonu var — `PROMPT_HABER` ve `PROMPT_AKADEMIK` — ve `domain == "engineering"` ise akademik şablon **otomatik** seçilir: araştırmacı bir makaleyi yöntem/teknik terimle arar, "olay" ile değil |
@@ -379,28 +485,38 @@ Negatif sorular korpusta karşılığı olmayan sorulardır — doğru davranı�
 | `--karsilastir <yol>` | — | Verilen baseline dosyasıyla metrik metrik delta tablosu basar |
 | `--domain-filtresiz` | kapalı | Golden set kayıtlarındaki `domain` etiketini yok sayar, filtresiz/karma korpus retrieval yapar (B4-0, B4-1 ölçümleri için) |
 | `--etiket <ad>` | — | Baseline dosya adına eklenir (örn. `c1-engineering-oto`) |
-| `--hibrit-mod {dense,hibrit,otomatik}` | `dense` | `dense` = dense-only; `hibrit` = tüm sorularda **zorla** dense+BM25/RRF; `otomatik` = production'daki gibi `domains.yml`'deki `hibrit_kullan` bayrağına göre domain başına karar (karma set testleri için) |
+| `--hibrit-mod {dense,hibrit,otomatik}` | `dense` | C1 arama modu. `dense` = dense-only; `hibrit` = tüm sorularda **zorla** dense+BM25/RRF; `otomatik` = `domains.yml`'deki `hibrit_kullan` bayrağına göre domain başına karar |
+| `--rerank-mod {kapali,acik,otomatik}` | `kapali` | C2 rerank modu. `kapali` = rerank yok; `acik` = tüm sorularda **zorla** cross-encoder rerank; `otomatik` = `domains.yml`'deki `rerank_kullan` bayrağına göre domain başına karar |
 | `--gate <deger>` | — | `recall@5` bu değerin altındaysa exit code 1 (regresyon kapısı) |
 | `--detay` | kapalı | `recall@5 = 0` olan başarısız soruları beklenen/dönen linkler ve skorlarla listeler |
+
+`otomatik` modlar production'daki davranışın **birebir taklididir**: her soru, kendi domain'inin `domains.yml`'deki bayraklarıyla koşar. Bir katmanın etkisini yalıtarak ölçmek için `hibrit`/`acik` (zorla) modları kullanılır.
 
 ```bash
 cd rag_webapp/backend
 python -m golden_eval.run_eval                                        # rapor (ai_tech, dense)
 python -m golden_eval.run_eval --golden-set golden_eval/golden_set_engineering.jsonl \
-       --hibrit-mod otomatik --etiket c1-engineering-oto --baseline-kaydet
+       --hibrit-mod hibrit --rerank-mod acik \
+       --etiket c2-engineering-rerank --baseline-kaydet                # C2 etkisini yalıtarak ölç
+python -m golden_eval.run_eval --hibrit-mod otomatik --rerank-mod otomatik \
+       --etiket c2-aitech-oto --baseline-kaydet                        # production davranışı
 python -m golden_eval.run_eval --gate 0.75                            # regresyon kapısı
 python -m golden_eval.esik_sweep                                      # eşik adaylarını karşılaştır
 python -m golden_eval.kontaminasyon_analizi                           # domain karışması ölçümü
 ```
 
-**Güncel baseline'lar** (2026-08-17, `esik=0.5`, `top_k=10`, `--hibrit-mod otomatik` — yani production davranışının birebir taklidi):
+**Güncel baseline'lar** (2026-08-17, `esik=0.5`, `top_k=10`):
 
-| Set | recall@5 | MRR | nDCG@5 | boş dönme |
-|---|---|---|---|---|
-| `golden_set.jsonl` (ai_tech, dense-only'ye düşer) | 0.9787 | 0.9184 | 0.9284 | 0.0 |
-| `golden_set_engineering.jsonl` (engineering, hibrit) | 0.5381 | 0.3479 | 0.3763 | 0.0 |
+| Baseline dosyası | Set | Mod | recall@5 | MRR | precision@5 | nDCG@5 |
+|---|---|---|---|---|---|---|
+| `2026-08-17_c2-aitech-oto` | `golden_set.jsonl` (ai_tech) | hibrit + rerank **otomatik** → ikisi de kapalı | 0.9787 | 0.9184 | 0.2287 | 0.9284 |
+| `2026-08-17_c2-engineering-rerank` | `golden_set_engineering.jsonl` | hibrit + rerank **zorla açık** | 0.5667 | 0.5905 | 0.3781 | 0.5688 |
+| `2026-08-17_c1-engineering-oto` | `golden_set_engineering.jsonl` | hibrit otomatik (açık), rerank yok | 0.5381 | 0.3479 | 0.1900 | 0.3763 |
+| `2026-08-16_b4-4b-v2` | `golden_set_engineering.jsonl` | dense-only (C öncesi) | 0.1000 | 0.1343 | 0.0948 | — |
 
-Faz A0'ın ilk baseline'ı (`baselines/2026-08-11_baseline.json`, dense-only, `SentenceSplitter(1024, 200)`) karşılaştırma için duruyor: recall@5 = 0.9309, MRR = 0.9011. engineering'in 0.54'ü ai_tech'in yanında düşük görünüyor ama başlangıç noktası 0.10'du; kalan boşluk C2'nin (reranking) konusu — C1 "doğru makaleyi adaylar arasına sokar", C2 "adaylar arasında en iyisini öne çıkarır".
+engineering hattının özeti: **recall@5 0.10 → 0.54** (C1, doğru makaleyi aday havuzuna sokmak) → **MRR 0.35 → 0.59 ve precision@5 0.19 → 0.38** (C2, aday havuzu içinde doğru sırayı kurmak). ai_tech tarafında her iki bayrak da kapalı olduğu için ölçüm B4'ten beri değişmedi — C fazı bu domain'de sıfır regresyon getirdi.
+
+Faz A0'ın ilk baseline'ı (`baselines/2026-08-11_baseline.json`, dense-only, `SentenceSplitter(1024, 200)`) karşılaştırma için duruyor: recall@5 = 0.9309, MRR = 0.9011.
 
 Eval prod veritabanına (`articles_vectordb`) bağlanır, test şemasına değil — host makineden çalıştırırken bağlantı `EVAL_DB_HOST` / `EVAL_DB_PORT` ile ezilebilir (varsayılan `localhost:5433`).
 
@@ -519,4 +635,4 @@ Ayrıca `airflow-docker/logs/`, `dbt_local_project/target/`, `dbt_local_project/
 
 ## Teknoloji Yığını
 
-Apache Airflow 3.3 · Databricks (Jobs + SQL Warehouse + Volumes/Files API) · dbt-databricks · PostgreSQL + pgvector + full-text search (`tsvector`/GIN, BM25 + RRF hibrit) · LlamaIndex · Google Gemini · FastAPI (SSE streaming) · pydantic · feedparser + BeautifulSoup · arXiv Atom API · pdfplumber · pandas · pytest · Docker Compose · Power BI
+Apache Airflow 3.3 · Databricks (Jobs + SQL Warehouse + Volumes/Files API) · dbt-databricks · PostgreSQL + pgvector + full-text search (`tsvector`/GIN, BM25 + RRF hibrit) · LlamaIndex · Google Gemini · sentence-transformers (CPU torch, `bge-reranker-v2-m3` cross-encoder) · FastAPI (SSE streaming) · pydantic · feedparser + BeautifulSoup · arXiv Atom API · pdfplumber · pandas · pytest · Docker Compose · Power BI

@@ -1,0 +1,33 @@
+{
+  "tarih": "2026-08-17T19:59:21",
+  "konfigurasyon": {
+    "embed_model": "gemini-embedding-001",
+    "embed_dim": 3072,
+    "vector_table": "article_embeddings",
+    "top_k": 10,
+    "esik": 0.5,
+    "domain_filtresi_uygula": true,
+    "chunking": "SentenceSplitter(1024/2048, 200) - karma (news/full_paper)",
+    "retrieval": "hybrid (dense+BM25, RRF k=60) - ZORLA tüm sorularda",
+    "rerank": "bge-reranker-v2-m3 - ZORLA tüm sorularda",
+    "golden_set_soru_sayisi": 40
+  },
+  "metrikler": {
+    "mrr": 0.5905,
+    "recall@3": 0.5667,
+    "precision@3": 0.4,
+    "hit@3": 0.6,
+    "ndcg@3": 0.5688,
+    "recall@5": 0.5667,
+    "precision@5": 0.3781,
+    "hit@5": 0.6,
+    "ndcg@5": 0.5688,
+    "recall@10": 0.581,
+    "precision@10": 0.3829,
+    "hit@10": 0.6286,
+    "ndcg@10": 0.5751,
+    "bos_donme_orani": 0.0,
+    "soru_sayisi": 40,
+    "pozitif_soru_sayisi": 35
+  }
+}

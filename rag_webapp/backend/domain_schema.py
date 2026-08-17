@@ -99,8 +99,15 @@ class Domain(BaseModel):
                      "olan sıralamasını bulandırdı. Varsayılan False: yeni bir domain "
                      "eklenip bu alan unutulursa güvenli (dense-only) tarafa düşer.",
     )
+    rerank_kullan: bool = Field(
+        default=False,
+        description="Faz C2: cross-encoder (bge-reranker-v2-m3) ile adayları yeniden "
+                     "sıralama. C1'in adayları BULMA işinden ayrı bir katman - hibrit/dense "
+                     "hangi chunk'ların aday olduğuna karar verir, rerank bu adaylar "
+                     "ARASINDAKİ sırayı inceltir. Ölçülmeden varsayılan False - yeni domain "
+                     "güvenli tarafa düşer.",
+    )
     sources: list[Source] = Field(..., min_length=1, description="En az bir kaynak zorunlu")
-
 class DomainsConfig(BaseModel):
     schema_version: int = Field(default=1, description="Şema sürümü, ileride kırıcı değişiklik takibi için")
     domains: list[Domain] = Field(..., min_length=1, description="En az bir domain zorunlu")

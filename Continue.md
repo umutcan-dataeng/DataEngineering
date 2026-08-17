@@ -10,6 +10,20 @@
 ![alt text](image-8.png)
 ![alt text](image-9.png),
 ![alt text](image-10.png)
+![alt text](image-11.png)
+![alt text](image-12.png)
+
+Sırada: C2.5 — retriever_runner.py'yi rerank'a uydurmak
+
+Aynı C1 deseni: retrieve_et'e reranker desteği ekleyeceğiz, tools.py'den _rerank_ile_sirala'yı import edip (kod tekrarı yapmadan), sonra golden_set_engineering.jsonl üzerinde önce/sonra ölçüp gerçek sayıyı göreceğiz.
+
+Bunu üç adımda yapacağım:
+
+retriever_runner.py'ye _rerank_ile_sirala import'u + retrieve_et'e rerank mantığı (hem hibrit hem dense-only akışına uygulanabilir olacak şekilde).
+run_eval.py'ye --hibrit-mod yanına --rerank-mod (kapali/acik/otomatik) bayrağı.
+Doğrulama koşumları: engineering setinde rerank açık/kapalı karşılaştırması + ai_tech'te regresyon kontrolü (rerank kapalı kalmalı, sıfır fark garantisi).
+
+Hazır mısın, retriever_runner.py değişikliğine geçeyim mi?
 
 Analyzed RRF ranking mekanizması ve sparse retrieval performansını değerlendirdi
 Analyzed RRF ranking mekanizması ve sparse retrieval performansını değerlendirdi
@@ -793,7 +807,7 @@ Senin senaryonda (bir gün atlanıp ertesi gün 300 news + 100 arXiv birikmesi):
 Bu son düzeltmeyi de ekleyip, tüm embed_ve_kaydet()'in eksiksiz, tek parça halini ister misin — parça parça vermek yerine, karışıklık olmasın diye baştan sona tam fonksiyonu tek seferde yazayım mı?
 # Continue — Nerede Kaldım?
 
-_Son güncelleme: 2026-08-10 · Branch: `umutcanokumus-patch-1`_
+_Son güncelleme: 2026-08-17 (Faz C kapandı, Faz D'ye geçildi) · Branch: `umutcanokumus-patch-1`_
 
 Bu dosya, bir sonraki oturumun "nerede kaldık" diye sıfırdan sormasına gerek kalmadan
 devam edebilmesi için tutulan el notudur. Teknik detay değil, **karar ve sıra** notudur;
@@ -864,11 +878,28 @@ Aşama 1'in sözleşmesi ilk kez gerçek bir API tabanlı kaynakla (arXiv Atom A
 Mühendislik seçilmesinin sebebi: akademik metadata gerektirir ama tıbbın kanıt/atıf
 sorumluluğunu taşımaz.
 
-### Aşama 3 — RAG kalitesi
+### Aşama 3 — RAG kalitesi (Faz C) — **tamamlandı**
 
-Hybrid search (BM25 + vektör) + reranking. `MetadataFilters` altyapısı **zaten var**
-(`makale_ara`, `tools.py`) — bu adım onun üstüne gelir, sıfırdan kurulum değil.
-Aşama 0'daki golden set bu adımın kazanç ölçüsüdür.
+Hybrid search (BM25 + vektör) + reranking. `MetadataFilters` altyapısı **zaten vardı**
+(`makale_ara`, `tools.py`) — bu adım onun üstüne geldi, sıfırdan kurulum değildi.
+Aşama 0'daki golden set bu adımın kazanç ölçüsü oldu.
+
+| Alt madde | Durum | Kısaca |
+|---|---|---|
+| **C1 — Hybrid search (BM25/tsvector + RRF)** | ✅ | `data_article_embeddings`'e `GENERATED ALWAYS ... STORED` `tsvector` sütunu + GIN index (`SEMA_SQL`); `_tsquery_or_olustur` / `_sparse_ara` / `_rrf_birlestir` (k=60). Karar domain bazlı (`domains.yml` → `hibrit_kullan`). Ölçüm: engineering recall@5 **0.10 → 0.54**; ai_tech'te MRR −0.16 olduğu için orada kapalı. LlamaIndex `QueryFusionRetriever` **kullanılmadı** — `BM25Retriever` tüm node'ları belleğe yüklüyor, büyüyen korpusta ölçeklenmiyor; ham SQL projenin mevcut stiliyle de tutarlı |
+| **C2 — Reranking (cross-encoder)** | ✅ | `BAAI/bge-reranker-v2-m3`, `sentence-transformers` `CrossEncoder`, CPU, imaja gömülü (~2,2 GB). `_reranker_yukle` (lazy) + `_rerank_ile_sirala`; karar yine domain bazlı (`rerank_kullan`). Ölçüm (engineering): MRR **0.35 → 0.59** (+%70), precision@5 **0.19 → 0.38** (+%99), recall ~sabit (beklenen: rerank yeni doküman getirmez, sırayı düzeltir). ai_tech'te kapalı, baseline ile bit-bit aynı sonuç doğrulandı. Cohere Rerank elendi: ücretsiz katman 1000 çağrı/ay **ve** production'a kapalı |
+| **C3 — Contextual Retrieval** | ⏸ **ertelendi (bilinçli karar)** | Denenip başarısız olmadı; maliyet/fayda tutmadı. (a) Faydası büyük ölçüde C1+C2'nin kapattığı alanla örtüşüyor. (b) Anthropic'in ucuzluk iddiası kendi prompt caching'ine dayanıyor, Gemini'de aynı ekonomi yok. (c) Chunk başına embed-öncesi LLM çağrısı = 2827 chunk, tek koşumda günlük free-tier kotayı (500 RPD) aşar. (d) Her yeni makalede tekrarlayan **kalıcı** gider. Kota/fiyat değişirse yeniden açılabilir |
+| **C4 — Query decomposition** | ✅ | Yeni tool/endpoint **yok** — `FunctionAgent` zaten çok adımlı çağrı yapabiliyordu; `main.py` → `agent_olustur()` → `cekirdek_kurallar`'a "SORQU AYRIŞTIRMA" talimatı eklendi. Doğrulama golden eval ile **yapılmadı** (golden_eval `main.py`'yi import etmez, agent davranışını ölçemez); canlı test: "OpenCodeReview ile CAPRI sistemini karşılaştır" → log'da iki ayrı `makale_ara` (`sorgu='OpenCodeReview'`, `sorgu='CAPRI system'`), cevap iki sistemi karıştırmadan anlattı |
+
+**Faz C'den çıkan açık nokta:** C4'ün canlı test log'unda `filtre_domain=None` görüldü — agent kendiliğinden domain seçmediği için bu çağrılar hibrit/rerank'tan yararlanamayıp dense-only yola düşüyor. Bu, doğrudan Faz D1'in konusu.
+
+### Aşama 3.5 — Faz D: çok-domain UX (**şu an burada**)
+
+| # | Madde | Not |
+|---|---|---|
+| D1 | **Domain seçici** | Kullanıcı/istek bazında domain'in retrieval'a iletilmesi. C1/C2 kazançları ancak `domain` verildiğinde devreye giriyor — bu yüzden D'nin ilk maddesi |
+| D2 | **Katmanlı router** | Sorunun hangi domain'e (ya da domainlere) gideceğine karar veren katman |
+| D3 | **Auth** | Kullanıcı kavramı; bugün `/sohbetler` ve `/sohbet/{id}` auth'suz, tek global sohbet havuzu (aşağıdaki açık soru #6) |
 
 ### Aşama 4 — En son: PubMed / tıp domain'i
 
@@ -882,6 +913,13 @@ Altyapı önce mühendislikte prova edilecek.
 
 Bunlar kod okunurken fark edilen, madde 8'i doğrudan etkileyen ve **henüz kararı verilmemiş**
 konular:
+
+> **Not (2026-08-17):** Aşağıdaki 1 ve 3 numaralı sorular **kapandı**. (1) Şema artık
+> `domain_schema.py`'de pydantic ile tanımlı, kaydetme anında backend'de doğrulanıyor
+> (`schema_version` alanı da var), repoda `domain_example.yml` referansı duruyor.
+> (3) Eşik global değil, domain başına: `domains.yml` → `esik` (ai_tech 0.6, engineering 0.5);
+> aynı desen C1/C2'de `hibrit_kullan` ve `rerank_kullan` bayraklarıyla tekrarlandı.
+> 4, 5 ve 6 numaralı sorular Faz D'nin (D1/D2/D3) doğrudan konusu; 2 hâlâ açık.
 
 1. **`domains.yml`'ın şeması hiçbir yerde tanımlı değil.** Dosya yalnızca Databricks Volume'de
    duruyor (`config.DOMAINS_YML_YOLU`), repoda kopyası yok. Backend onu ham metin olarak okuyup

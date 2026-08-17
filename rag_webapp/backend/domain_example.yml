@@ -3,10 +3,11 @@
 # referansı içindir - production'a bağlanmaz.
 
 #
-# Domain başına iki kalibrasyon alanı vardır (domain_schema.py):
+# Domain başına üç kalibrasyon alanı vardır (domain_schema.py):
 #   esik          : retrieval skor eşiği (0.0-1.0, varsayılan 0.5) - Faz A3
 #   hibrit_kullan : BM25/RRF hibrit arama açık mı (varsayılan false) - Faz C1
-# İkisi de opsiyoneldir; verilmezse varsayılana (eski/güvenli davranış) düşer.
+#   rerank_kullan : cross-encoder rerank açık mı (varsayılan false) - Faz C2
+# Üçü de opsiyoneldir; verilmezse varsayılana (eski/güvenli davranış) düşer.
 # Buradaki değerler ÖRNEKTİR - production değerleri Databricks'teki dosyada.
 
 schema_version: 1
@@ -15,6 +16,7 @@ domains:
     display_name: "AI & Teknoloji"
     esik: 0.6
     hibrit_kullan: false   # kısa/tekrarlı haber korpusu: hibrit MRR'yi düşürüyor (C1 ölçümü)
+    rerank_kullan: false   # dense zaten MRR 0.92: rerank'a yer yok, regresyon riski var (C2)
     sources:
       - name: techcrunch_ai
         type: rss_scrape
@@ -31,6 +33,7 @@ domains:
     display_name: "Mühendislik"
     esik: 0.5
     hibrit_kullan: true    # yoğun teknik terminoloji: BM25 kesin terim eşleşmesi recall@5'i ~5 kat artırdı
+    rerank_kullan: true    # C2 ölçümü: MRR 0.35 -> 0.59, precision@5 0.19 -> 0.38
     sources:
       - name: arxiv_cs_se
         type: arxiv_api

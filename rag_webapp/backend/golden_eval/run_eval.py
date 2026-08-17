@@ -107,6 +107,10 @@ def main():
                    help="C1: 'dense' = dense-only (varsayılan), 'hibrit' = tüm sorularda ZORLA "
                         "dense+BM25/RRF, 'otomatik' = production'daki gibi domains.yml'deki "
                         "hibrit_kullan bayrağına göre domain başına karar (karma set testleri için).")
+    p.add_argument("--rerank-mod", choices=["kapali", "acik", "otomatik"], default="kapali",
+                   help="C2: 'kapali' = rerank yok (varsayılan), 'acik' = tüm sorularda ZORLA "
+                        "cross-encoder rerank, 'otomatik' = domains.yml'deki rerank_kullan "
+                        "bayrağına göre domain başına karar.")
     p.add_argument("--gate", type=float, default=None,
                    help=f"{ANA_METRIK} bu değerin altındaysa exit code 1")
     p.add_argument("--detay", action="store_true", help="Başarısız soruları listele")
@@ -116,10 +120,12 @@ def main():
     print(f"{len(kayitlar)} soru yüklendi. top_k={args.top_k}, eşik={args.esik}\n")
 
     _hibrit_map = {"dense": False, "hibrit": True, "otomatik": None}
+    _rerank_map = {"kapali": False, "acik": True, "otomatik": None}
     sonuclar = golden_set_kostur(
         kayitlar, top_k=args.top_k, esik=args.esik,
         domain_filtresi_uygula=not args.domain_filtresiz,
         hibrit=_hibrit_map[args.hibrit_mod],
+        rerank=_rerank_map[args.rerank_mod],
     )
     tip_bazli, ozet = rapor_uret(sonuclar)
 
@@ -154,6 +160,11 @@ def main():
             "hibrit": "hybrid (dense+BM25, RRF k=60) - ZORLA tüm sorularda",
             "otomatik": "otomatik (domains.yml hibrit_kullan bayrağına göre domain başına)",
         }[args.hibrit_mod],
+        "rerank": {
+            "kapali": "kapali",
+            "acik": "bge-reranker-v2-m3 - ZORLA tüm sorularda",
+            "otomatik": "otomatik (domains.yml rerank_kullan bayrağına göre domain başına)",
+        }[args.rerank_mod],
         "golden_set_soru_sayisi": len(kayitlar),
     }
 

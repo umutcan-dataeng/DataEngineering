@@ -133,22 +133,18 @@ DOMAINS_YML_YOLU = config.DOMAINS_YML_YOLU
 # --- A3: domain başına retrieval eşiği (uygulama başlangıcında BİR KEZ okunur) ---
 _domain_esikleri_cache: dict[str, float] = {}
 _domain_hibrit_cache: dict[str, bool] = {}
+_domain_rerank_cache: dict[str, bool] = {}
 _VARSAYILAN_ESIK = 0.5
 _VARSAYILAN_HIBRIT = False  # C1: bilinmeyen/yeni domain güvenli tarafa (dense-only) düşer
+_VARSAYILAN_RERANK = False  # C2: aynı mantık
 
 
 def domain_esiklerini_yukle():
     """
-    domains.yml'daki her domain için 'esik' VE 'hibrit_kullan' alanlarını
-    okuyup bellekte tutar. Uygulama başlarken (main.py startup event'i)
-    BİR KEZ çağrılır - her makale_ara çağrısında Databricks'e HTTP isteği
-    atmamak için.
-
-    Admin panelinden domains.yml güncellenirse, yeni değerlerin devreye
-    girmesi için backend'in yeniden başlatılması (docker compose restart
-    rag-backend) gerekir - bilinçli bir basitleştirme.
+    domains.yml'daki her domain için 'esik', 'hibrit_kullan' VE 'rerank_kullan'
+    alanlarını okuyup bellekte tutar. Uygulama başlarken BİR KEZ çağrılır.
     """
-    global _domain_esikleri_cache, _domain_hibrit_cache
+    global _domain_esikleri_cache, _domain_hibrit_cache, _domain_rerank_cache
     try:
         icerik = domains_yaml_getir()
         veri = yaml.safe_load(icerik)
@@ -156,12 +152,17 @@ def domain_esiklerini_yukle():
         config_obj = domains_yaml_dogrula(veri)
         _domain_esikleri_cache = {d.name: d.esik for d in config_obj.domains}
         _domain_hibrit_cache = {d.name: d.hibrit_kullan for d in config_obj.domains}
+        _domain_rerank_cache = {d.name: d.rerank_kullan for d in config_obj.domains}
         print(f"[DOMAIN EŞİKLERİ] Yüklendi: {_domain_esikleri_cache}")
         print(f"[DOMAIN HİBRİT] Yüklendi: {_domain_hibrit_cache}")
+        print(f"[DOMAIN RERANK] Yüklendi: {_domain_rerank_cache}")
     except Exception as e:
         print(f"[DOMAIN EŞİKLERİ] Yüklenemedi, varsayılan ({_VARSAYILAN_ESIK}) kullanılacak: {e}")
         _domain_esikleri_cache = {}
         _domain_hibrit_cache = {}
+        _domain_rerank_cache = {}
+    
+    
 
 
 def domain_esigini_getir(domain: str = None) -> float:
@@ -185,6 +186,15 @@ def domain_hibrit_ayarini_getir(domain: str = None) -> bool:
     if not domain:
         return _VARSAYILAN_HIBRIT
     return _domain_hibrit_cache.get(domain, _VARSAYILAN_HIBRIT)
+
+def domain_rerank_ayarini_getir(domain: str = None) -> bool:
+    """
+    C2: Bir domain için cross-encoder reranking kullanılıp kullanılmayacağını
+    döndürür. domain None ise ya da cache'te yoksa VARSAYILAN_RERANK (False).
+    """
+    if not domain:
+        return _VARSAYILAN_RERANK
+    return _domain_rerank_cache.get(domain, _VARSAYILAN_RERANK)
 
 
 def databricks_dosya_oku(yol: str) -> str:
@@ -739,16 +749,23 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | dense=0 sparse=0 | hiç sonuç yok")
         return []
 
-    # --- Eşik uygulama: A3 + B4 mantığı KORUNUYOR (per-node domain eşiği) ---
-    # ÖNEMLİ FARK: RRF skoru (örn. 0.03) ile eski cosine skoru (0.5-0.7 aralığı)
-    # TAMAMEN FARKLI ölçekler. domains.yml'deki esik değerleri (0.5, 0.6)
-    # cosine skoru için kalibre edilmişti - RRF skoruna uygulanamaz.
-    # Bu yüzden eşik SADECE dense skorunun kendisine (varsa) uygulanıyor;
-    # RRF sadece SIRALAMA için kullanılıyor, ELEME için değil. Bir node
-    # sparse-only bulunduysa (dense skoru yok) ve domain eşiği varsa, o
-    # domain'in eşiğini geçip geçmediğini bilemeyiz - bu durumda ELENMEZ
-    # (BM25'in kesin kelime eşleşmesi zaten güçlü bir sinyal, cosine eşiği
-    # şart değil).
+    # --- C2: Rerank (opsiyonel, domain bazlı) ---
+    # C1'in bulduğu adayları (rrf_sirali_id_ler, henüz TOP_K'ya kırpılmamış)
+    # cross-encoder ile yeniden sıralıyoruz. Bunu TOP_K'ya kırpmadan ÖNCE
+    # yapıyoruz ki rerank'ın gerçek işi görünsün - adaylar arasında, dense/RRF
+    # sıralamasının kaçırdığı bir "daha iyi" chunk'ı öne çıkarabilsin.
+    rerank_uygula = domain_rerank_ayarini_getir(domain) if domain else False
+    if rerank_uygula:
+        aday_listesi = []
+        for node_id in rrf_sirali_id_ler:
+            if node_id in dense_node_haritasi:
+                n = dense_node_haritasi[node_id]
+                aday_listesi.append({"node_id": node_id, "text": n.text})
+            elif node_id in ek_node_verileri:
+                aday_listesi.append({"node_id": node_id, "text": ek_node_verileri[node_id]["text"]})
+        siralanmis = _rerank_ile_sirala(sorgu, aday_listesi)
+        rrf_sirali_id_ler = [a["node_id"] for a in siralanmis]
+
     _esik_cache = {}
     sonuclar = []
     elenen = 0
@@ -789,7 +806,8 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
             })
 
     rrf_toplam = len(rrf_skorlari) if rrf_skorlari is not None else len(dense_node_id_sirali)
-    print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} | hibrit={hibrit_uygula} | "
+    print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} | "
+          f"hibrit={hibrit_uygula} rerank={rerank_uygula} | "
           f"dense={len(dense_node_id_sirali)} sparse={len(sparse_node_id_sirali)} "
           f"rrf_toplam={rrf_toplam} geçen={len(sonuclar)} elenen={elenen} | "
           f"eşikler={_esik_cache}")
@@ -1070,6 +1088,46 @@ def _tsquery_or_olustur(sorgu: str) -> str | None:
         return None
     return " | ".join(kelimeler)
 
+_reranker = None
+
+
+def _reranker_yukle():
+    """
+    C2: bge-reranker-v2-m3'ü İLK kullanımda yükler (lazy), sonra bellekte
+    tutar - tıpkı Settings.embed_model gibi tekrar tekrar yüklenmesin diye.
+    Modül import edilir edilmez yüklenmiyor: pytest gibi context'lerde
+    tools.py import edilince gereksiz 1.1GB model yüklenmesin.
+    """
+    global _reranker
+    if _reranker is None:
+        from sentence_transformers import CrossEncoder
+        print("[RERANKER] bge-reranker-v2-m3 yükleniyor...")
+        _reranker = CrossEncoder("BAAI/bge-reranker-v2-m3", max_length=512)
+        print("[RERANKER] Yüklendi.")
+    return _reranker
+
+
+def _rerank_ile_sirala(sorgu: str, adaylar: list[dict]) -> list[dict]:
+    """
+    C2: adaylar listesini ([{'node_id':..., 'text':...}, ...]) cross-encoder
+    skoruna göre yeniden sıralar. compute_score, (soru, metin) çiftleri alır,
+    normalize=True ile 0-1 aralığında sigmoid skoru döner - RRF/cosine
+    skorlarıyla KARIŞTIRILMAZ, sadece bu fonksiyonun kendi içinde sıralamak
+    için kullanılır.
+
+    max_length=512 (token): chunk metni bundan uzunsa CrossEncoder kendi
+    içinde kırpar - B4'te full_paper chunk_size=1024 idi, bu üstünde bir
+    miktar bilgi kaybı olabilir ama reranking için genelde ilk birkaç
+    cümle yeterli sinyal verir (literatürdeki genel gözlem).
+    """
+    if not adaylar:
+        return adaylar
+    reranker = _reranker_yukle()
+    ciftler = [[sorgu, a["text"][:2000]] for a in adaylar]
+    skorlar = reranker.predict(ciftler)
+    for aday, skor in zip(adaylar, skorlar):
+        aday["rerank_skoru"] = float(skor)
+    return sorted(adaylar, key=lambda a: a["rerank_skoru"], reverse=True)
 
 def _sparse_ara(sorgu: str, top_k: int, domain: str = None, source: str = None) -> list:
     """
