@@ -55,6 +55,9 @@ from tools import (
     geri_bildirim_kaydet,
     geri_bildirim_listesi,
     aktif_sohbeti_ayarla,
+    aktif_domaini_ayarla,
+    domain_listesi_getir,
+    domain_baglam_metni_uret,
     oncul_kaynagi_ozetle_async,
     begenmeme_uyarisi,
     arac_bazli_begenmeme_orani,
@@ -111,7 +114,8 @@ tools = [
         description=(
             "Belirli bir konu, teknoloji veya olay hakkında makale arar (anlam bazlı arama). "
             "Kullanıcı bir KONU sorduğunda kullanılır (\"X hakkında ne var\", \"Y ile ilgili haber var mı\"). "
-            "source parametresi için örnek değerler: 'techcrunch_ai', 'arstechnica_ai'. "
+            "domain parametresi: sistem promptunda listelenen domain isimlerinden biri (varsa). "
+            "source parametresi: o domain'in kaynak isimlerinden biri (sistem promptunda listelenir). "
             "Tarih veya sayı bazlı listeleme için DEĞİL, konu bazlı arama için kullanılır."
         ),
     ),
@@ -121,8 +125,8 @@ tools = [
         description=(
             "Makaleleri kronolojik listeler. 'Son N makale', tarih aralığı, "
             "kaynak/domain filtresi için kullanılır. "
-            "source parametresi için örnek değerler: 'techcrunch_ai', 'arstechnica_ai'. "
-            "Konu bazlı arama için DEĞİL."
+            "domain/source parametreleri: sistem promptunda listelenen domain/kaynak "
+            "isimlerinden biri (varsa). Konu bazlı arama için DEĞİL."
         ),
     ),
     FunctionTool.from_defaults(
@@ -130,7 +134,8 @@ tools = [
         name="makale_sayisi",
         description=(
             "Belirtilen kriterlere uyan makale SAYISINI döndürür (liste değil, tek sayı). "
-            "source parametresi için örnek değerler: 'techcrunch_ai', 'arstechnica_ai'."
+            "domain/source parametreleri: sistem promptunda listelenen domain/kaynak "
+            "isimlerinden biri (varsa)."
         ),
     ),
     FunctionTool.from_defaults(
@@ -192,6 +197,14 @@ def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
         "KULLANMA - onlar veritabanından yeni bir sorgu yapar ve konuşmadan kopmuş, alakasız bir makale getirebilir."
     )
 
+    # D2: kullanıcı domain SEÇMEDİYSE ("Tüm Alanlar"), agent'a runtime'da
+    # domain listesini + kaynak profillerini enjekte ediyoruz - agent kendi
+    # kararıyla doğru domain'i seçebilsin diye. Kullanıcı domain seçtiyse
+    # (D1'in hard filter'ı devrede) bu fonksiyon None döner, hiçbir şey eklenmez.
+    domain_baglami = domain_baglam_metni_uret()
+    if domain_baglami:
+        cekirdek_kurallar = f"{cekirdek_kurallar}\n\n{domain_baglami}"
+
     if kullanici_talimati:
         talimat = kullanici_talimati.strip()[:300]
         prompt = (
@@ -232,6 +245,7 @@ class SoruIstegi(BaseModel):
     gecmis: List[Mesaj] = []
     conversation_id: str | None = None
     kullanici_talimati: str | None = None
+    aktif_domain: str | None = None  # D1: kullanıcının seçtiği domain, None = "Tüm Alanlar"
 
 sohbet_baglam_deposu: dict[str, List[str]] = {}
 sohbet_cevap_deposu: dict[str, str] = {}
@@ -361,6 +375,10 @@ def admin_cikis(authorization: str = Header(None)):
         gecerli_admin_tokenlari.pop(token, None)
     return {"basarili": True}
 
+@app.get("/domainler")
+def domainler():
+    return {"domainler": domain_listesi_getir()}
+
 @app.post("/sohbet")
 def yeni_sohbet():
     yeni_id = yeni_sohbet_olustur()
@@ -410,6 +428,10 @@ async def soru_sor(istek: SoruIstegi):
         sonuc = await sadakat_kontrolu(onceki_cevap, baglam, Settings.llm)
         gunluk_kullanim_arttir(1)
         return {"cevap": f"🔍 Doğrulama sonucu:\n\n{sonuc}", "kaynaklar": []}
+
+    if conversation_id:
+        aktif_sohbeti_ayarla(conversation_id)
+    aktif_domaini_ayarla(istek.aktif_domain)
 
     if conversation_id:
         mesaj_kaydet(conversation_id, "user", soru)
@@ -519,6 +541,7 @@ async def soru_sor_stream(istek: SoruIstegi):
 
         if conversation_id:
             aktif_sohbeti_ayarla(conversation_id)
+        aktif_domaini_ayarla(istek.aktif_domain)
 
         yield sse({"tip": "user_mesaj_id", "mesaj_id": kullanici_mesaj_id})
 
@@ -537,6 +560,7 @@ async def soru_sor_stream(istek: SoruIstegi):
                 yield sse({"tip": "tool_start", "tool": event.tool_name})
 
             elif isinstance(event, ToolCallResult):
+                print(f"[TOOL ÇAĞRILDI] {event.tool_name} | argümanlar: {event.tool_kwargs}")
                 kullanilan_toollar.append(event.tool_name)
                 yield sse({"tip": "tool_end", "tool": event.tool_name})
 

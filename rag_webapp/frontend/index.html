@@ -363,7 +363,10 @@ body.dark .empty-state p { color: #a8a8a8; }
 <div id="main-chat">
   <header role="banner">
     <h1>Makale Araştırma Asistanı</h1>
-    <span class="badge">AI &amp; Teknoloji</span>
+    <label for="domain-secici" class="gorsel-gizli">Domain seç</label>
+    <select id="domain-secici" onchange="domainSecildi()" style="font-size:12px; padding:6px 10px; border-radius:8px; border:1px solid #ddd; background:#e8f5ee; color:#1a7f4b; font-weight:500; cursor:pointer;">
+      <option value="">Tüm Alanlar</option>
+    </select>
     <button id="talimat-btn" onclick="talimatModalAc()" aria-label="Ek talimat ekle">📝 Talimat</button>
     <button id="admin-panel-btn" onclick="adminPaneliAc()" style="display:none; font-size:12px; padding:6px 12px; border-radius:8px; border:1px solid #ddd; background:white; color:#666; cursor:pointer;" aria-label="Admin panelini aç">🛠 Admin Paneli</button>
     <button id="admin-btn" onclick="adminModalAc()" aria-label="Admin girişi">⚙ Admin</button>
@@ -1253,6 +1256,7 @@ async function soruGonder() {
         gecmis: konusmaGecmisi,
         conversation_id: currentConversationId,
         kullanici_talimati: kullaniciTalimati || null,
+        aktif_domain: seciliDomain || null,
       }),
     });
     if (!response.ok) {
@@ -1899,9 +1903,39 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+
+
+
+// ---------- D1: DOMAIN SEÇİCİ ----------
+
+let seciliDomain = localStorage.getItem("seciliDomain") || "";
+
+async function domainleriYukle() {
+  try {
+    const response = await fetch(`${API_BASE}/domainler`);
+    const data = await response.json();
+    const secici = document.getElementById("domain-secici");
+    data.domainler.forEach(d => {
+      const opt = document.createElement("option");
+      opt.value = d.name;
+      opt.textContent = d.display_name;
+      secici.appendChild(opt);
+    });
+    secici.value = seciliDomain;
+  } catch (err) {
+    console.error("Domainler yüklenemedi:", err);
+  }
+}
+
+function domainSecildi() {
+  seciliDomain = document.getElementById("domain-secici").value;
+  localStorage.setItem("seciliDomain", seciliDomain);
+}
+
 function baslangicVerileriniYukle() {
   sohbetleriDeneyerekYukle();
   kotaDeneyerekYukle();
+  domainleriYukle();
 }
 
 baslangicVerileriniYukle();

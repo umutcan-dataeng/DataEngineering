@@ -13,6 +13,66 @@ _aktif_conversation_id: contextvars.ContextVar[str | None] = contextvars.Context
     "aktif_conversation_id", default=None
 )
 
+_aktif_domain: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "aktif_domain", default=None
+)
+
+
+def aktif_domaini_ayarla(domain: str | None):
+    """
+    D1: Kullanıcının frontend'de seçtiği domain'i bu context'e yazar.
+    None ise ("Tüm Alanlar" seçiliyse) filtre uygulanmaz, mevcut davranış
+    (agent'ın kendi kararı) korunur.
+
+    ÖNEMLİ: Bu bir "ipucu" değil, ZORLAMA mekanizmasıdır. makale_ara/
+    makaleleri_listele/makale_sayisi bu context'i, agent'ın kendi verdiği
+    domain parametresinin ÜSTÜNE yazar. Araştırmada doğrulanan prensip:
+    "Never rely on the LLM or system-prompt instructions to filter results" -
+    filtreleme kararı asla agent'a bırakılmaz, kod seviyesinde garanti edilir.
+    _aktif_conversation_id ile AYNI desen (contextvars, request-scoped).
+    """
+    _aktif_domain.set(domain)
+
+
+def domain_listesi_getir() -> list[dict]:
+    """
+    D1: Frontend'deki domain seçici için (name, display_name) listesi.
+    domains.yml'deki iç kalibrasyon detaylarını (esik, hibrit_kullan,
+    rerank_kullan) SIZDIRMAZ - kullanıcının bilmesi gereken bir şey değil.
+    """
+    try:
+        icerik = domains_yaml_getir()
+        veri = yaml.safe_load(icerik)
+        from domain_schema import domains_yaml_dogrula
+        config_obj = domains_yaml_dogrula(veri)
+        return [{"name": d.name, "display_name": d.display_name} for d in config_obj.domains]
+    except Exception as e:
+        print(f"[DOMAIN LİSTESİ] Yüklenemedi: {e}")
+        return []
+
+def domain_baglam_metni_uret() -> str | None:
+    """
+    D2: Kullanıcı domain SEÇMEDİYSE ("Tüm Alanlar"), agent'a runtime'da hangi
+    domain'lerin var olduğunu ve her birinin kaynak/konu profilini anlatan bir
+    metin bloğu üretir - agent kendi kararıyla doğru domain'i seçebilsin diye.
+
+    Kullanıcı domain SEÇTİYSE (_aktif_domain dolu), None döner - D1'in hard
+    filter'ı zaten devrede, agent'a ekstra bilgi vermeye gerek yok (agent ne
+    derse desin filtre zaten zorlanıyor).
+
+    ÖNEMLİ: main.py'deki eski FunctionTool açıklamalarında hardcoded
+    'techcrunch_ai'/'arstechnica_ai' örnekleri vardı - bunlar sadece ai_tech'e
+    özgüydü, engineering eklenince yanıltıcı hale geldi. Bu fonksiyon o
+    hardcoded örneklerin YERİNİ alıyor, domains.yml değiştikçe (yeni domain
+    eklendiğinde) otomatik güncellenir, koda dokunmaya gerek kalmaz.
+    """
+    if _aktif_domain.get():
+        return None
+    return _domain_baglam_cache
+
+
+
+
 GEMINI_ESZAMANLI_LIMIT = asyncio.Semaphore(4)
 
 GEMINI_GUNLUK_LIMIT = config.GEMINI_GUNLUK_LIMIT  # gemini-3.1-flash-lite RPD
@@ -134,6 +194,7 @@ DOMAINS_YML_YOLU = config.DOMAINS_YML_YOLU
 _domain_esikleri_cache: dict[str, float] = {}
 _domain_hibrit_cache: dict[str, bool] = {}
 _domain_rerank_cache: dict[str, bool] = {}
+_domain_baglam_cache: str | None = None  # D2: agent'a verilecek domain listesi metni
 _VARSAYILAN_ESIK = 0.5
 _VARSAYILAN_HIBRIT = False  # C1: bilinmeyen/yeni domain güvenli tarafa (dense-only) düşer
 _VARSAYILAN_RERANK = False  # C2: aynı mantık
@@ -144,7 +205,7 @@ def domain_esiklerini_yukle():
     domains.yml'daki her domain için 'esik', 'hibrit_kullan' VE 'rerank_kullan'
     alanlarını okuyup bellekte tutar. Uygulama başlarken BİR KEZ çağrılır.
     """
-    global _domain_esikleri_cache, _domain_hibrit_cache, _domain_rerank_cache
+    global _domain_esikleri_cache, _domain_hibrit_cache, _domain_rerank_cache, _domain_baglam_cache
     try:
         icerik = domains_yaml_getir()
         veri = yaml.safe_load(icerik)
@@ -153,14 +214,36 @@ def domain_esiklerini_yukle():
         _domain_esikleri_cache = {d.name: d.esik for d in config_obj.domains}
         _domain_hibrit_cache = {d.name: d.hibrit_kullan for d in config_obj.domains}
         _domain_rerank_cache = {d.name: d.rerank_kullan for d in config_obj.domains}
+
+        # D2: agent'a verilecek domain bağlam metni de burada, AÇILIŞTA BİR KEZ
+        # üretilip cache'leniyor - domain_baglam_metni_uret ARTIK Databricks'e
+        # HTTP isteği atmıyor, bu cache'i okuyor. (Önceki hali her soruda
+        # senkron requests.get yapıyordu, async endpoint içinde event loop'u
+        # bloke ediyordu - düzeltildi.)
+        satirlar = []
+        for d in config_obj.domains:
+            kaynak_isimleri = ", ".join(s.name for s in d.sources)
+            satirlar.append(f"- \"{d.name}\" ({d.display_name}): kaynakları -> {kaynak_isimleri}")
+        _domain_baglam_cache = (
+            "MEVCUT DOMAIN'LER (kullanıcı belirli bir alan seçmedi, sen karar vereceksin):\n"
+            + "\n".join(satirlar)
+            + "\n\nKullanıcının sorusu belirli bir domain'e aitse, makale_ara/makaleleri_listele/"
+              "makale_sayisi çağırırken domain parametresini o domain'in adıyla (yukarıdaki "
+              "tırnak içindeki isimle, örn. \"engineering\") doldur. Soru birden fazla domain'i "
+              "ilgilendiriyorsa ya da hangi domain olduğu belirsizse, domain parametresini BOŞ "
+              "bırak (tüm domainlerde aransın)."
+        )
+
         print(f"[DOMAIN EŞİKLERİ] Yüklendi: {_domain_esikleri_cache}")
         print(f"[DOMAIN HİBRİT] Yüklendi: {_domain_hibrit_cache}")
         print(f"[DOMAIN RERANK] Yüklendi: {_domain_rerank_cache}")
+        print(f"[DOMAIN BAĞLAMI] Üretildi ({len(config_obj.domains)} domain).")
     except Exception as e:
         print(f"[DOMAIN EŞİKLERİ] Yüklenemedi, varsayılan ({_VARSAYILAN_ESIK}) kullanılacak: {e}")
         _domain_esikleri_cache = {}
         _domain_hibrit_cache = {}
         _domain_rerank_cache = {}
+        _domain_baglam_cache = None
     
     
 
@@ -690,11 +773,22 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         MetadataFilters, MetadataFilter, FilterOperator, FilterCondition,
     )
 
+    # D1: kullanıcının seçtiği domain, agent'ın verdiği domain parametresinin
+    # ÜSTÜNE yazılır - agent'ın kararına güvenilmez, kod seviyesinde zorlanır.
+    _zorlanan_domain = _aktif_domain.get()
+    if _zorlanan_domain:
+        domain = _zorlanan_domain
+
     filtreler = []
     if domain:
         filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
     if source:
-        filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
+        # DÜZELTME: CONTAINS operatörü metadata_ sütunu json (jsonb değil)
+        # tipinde olduğu için source filtresinde SESSİZCE sıfır sonuç
+        # üretiyordu (domain filtresi zaten EQ kullandığı için bu sorunu hiç
+        # yaşamamıştı - source ayrı bir alan, gözden kaçmıştı). source zaten
+        # tam bir string (örn. "techcrunch_ai"), kısmi eşleşmeye ihtiyaç yok.
+        filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.EQ))
 
     metadata_filters = (
         MetadataFilters(filters=filtreler, condition=FilterCondition.AND)
@@ -729,7 +823,8 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         sparse_node_id_sirali = _sparse_ara(sorgu, top_k=RRF_ADAY_SAYISI, domain=domain, source=source)
 
         if not dense_node_id_sirali and not sparse_node_id_sirali:
-            print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | dense=0 sparse=0 | hiç sonuç yok")
+            print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} filtre_source={source} | "
+              f"dense=0 sparse=0 | hiç sonuç yok")
             return []
 
         rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
@@ -746,7 +841,8 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
                 ek_node_verileri[node_id] = {"text": text, "metadata": metadata}
 
     if not dense_node_id_sirali and not sparse_node_id_sirali:
-        print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | dense=0 sparse=0 | hiç sonuç yok")
+        print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} filtre_source={source} | "
+              f"dense=0 sparse=0 | hiç sonuç yok")
         return []
 
     # --- C2: Rerank (opsiyonel, domain bazlı) ---
@@ -831,6 +927,10 @@ def makaleleri_listele(
     alakasız bağlam yığar (canlıda gözlemlendi: "Anthropic'in son gelişmeleri
     neler" sorusunda 173 makale, ~115K token). Bu durumda n=20'ye zorlanır.
     """
+    _zorlanan_domain = _aktif_domain.get()
+    if _zorlanan_domain:
+        domain = _zorlanan_domain
+
     if n is None and tarih_baslangic is None and tarih_bitis is None:
         n = 20
 
@@ -864,6 +964,8 @@ def makaleleri_listele(
     if n:
         satirlar = satirlar[:n]
 
+    print(f"[MAKALELERİ_LİSTELE] filtre_domain={domain} filtre_source={source} n={n} sonuc_sayisi={len(sonuclar)}")
+
     return [
         {
             "title": t, "link": l, "published_at": p,
@@ -884,6 +986,11 @@ def makale_sayisi(
     Belirtilen kriterlere uyan makale SAYISINI döndürür (liste değil, tek bir sayı).
     Kullanıcı "kaç makale", "kaç tane haber" gibi sayım soruları sorduğunda kullanılır.
     """
+
+    _zorlanan_domain = _aktif_domain.get()
+    if _zorlanan_domain:
+        domain = _zorlanan_domain
+
     sql = """
         SELECT COUNT(DISTINCT metadata_->>'link')
         FROM data_article_embeddings
