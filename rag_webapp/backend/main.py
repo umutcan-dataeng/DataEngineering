@@ -1,9 +1,10 @@
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Depends
+from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request, Cookie
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List
 
+from fastapi.responses import RedirectResponse
 from fastapi.responses import StreamingResponse
 from llama_index.core import VectorStoreIndex
 from llama_index.core.llms import ChatMessage, MessageRole
@@ -19,6 +20,7 @@ import secrets
 import time
 import json
 import config
+import requests
 
 
 
@@ -63,6 +65,31 @@ from tools import (
     arac_bazli_begenmeme_orani,
     migrasyonlari_calistir,
     domain_esiklerini_yukle,
+    sifre_hashle,
+    sifre_dogrula,
+    kullanici_olustur,
+    kullanici_email_ile_getir,
+    oturum_olustur,
+    oturum_dogrula,
+    oturum_sil,
+    giris_denemesi_asiri_mi,
+    giris_denemesi_logla,
+    sohbet_sahibi_mi,
+    kullanici_kota_arttir,
+    kullanici_kota_kontrol,
+    kullanici_id_ile_getir,
+    kullanici_bilgilerini_guncelle,
+    kullanici_girisini_logla,
+    kullanici_giris_gecmisi_getir,
+    tum_kullanicilari_listele,
+    kullanici_aktifligini_ayarla,
+    kullanici_kota_durumu_getir,
+    kullanici_kullanim_son_30_gun,
+    kullanici_google_sub_ile_getir,
+    kullaniciya_google_sub_ekle,
+    brevo_eposta_gonder,
+    eposta_dogrulama_tokeni_olustur,
+    eposta_dogrulama_tokenini_kullan,
 )
 
 DOGRULA_KOMUTU = "doğrula"
@@ -71,7 +98,10 @@ load_dotenv()
 
 ADMIN_PASSWORD = config.ADMIN_PASSWORD
 ADMIN_TOKEN_SURESI = config.ADMIN_TOKEN_SURESI
+KULLANICI_TOKEN_SURESI =config.KULLANICI_TOKEN_SURESI # 7 gün - admin'den (24 saat) daha uzun,
+                                            # kullanıcılar için sürekli giriş yapmak istemeyiz
 gecerli_admin_tokenlari = {}  # artık set değil, dict: {token: olusturulma_zamani}
+KULLANICI_GUNLUK_SORU_LIMITI = config.KULLANICI_GUNLUK_SORU_LIMITI
 
 TOOL_ETIKETLERI = {
     "makale_ara": "🔎 Konu bazlı arama yapıldı",
@@ -230,6 +260,7 @@ def uygulama_baslarken():
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
+    allow_credentials=True,   # D3: kullanici_token cookie'sinin cross-origin gönderilebilmesi için zorunlu
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -255,6 +286,312 @@ class AdminGirisIstegi(BaseModel):
     cihaz: str | None = None
     konum: str | None = None
 
+class KayitIstegi(BaseModel):
+    email: str
+    sifre: str
+    ad: str
+    soyad: str
+    dogum_tarihi: str  # 'YYYY-MM-DD' formatında, frontend'in <input type="date"> çıktısı zaten bu formatta
+    ulke: str
+
+
+class GirisIstegi(BaseModel):
+    email: str
+    sifre: str
+
+def _istemci_ip(request: Request) -> str:
+    return request.client.host if request.client else "bilinmiyor"
+
+
+@app.post("/kayit")
+def kullanici_kayit(istek: KayitIstegi, request: Request, response: Response):
+    ip = _istemci_ip(request)
+    if giris_denemesi_asiri_mi(ip, "kayit"):
+        raise HTTPException(status_code=429, detail="Çok fazla deneme yapıldı, lütfen daha sonra tekrar deneyin.")
+
+    email = istek.email.strip().lower()
+    if "@" not in email or "." not in email:
+        raise HTTPException(status_code=400, detail="Geçersiz e-posta adresi.")
+    if len(istek.sifre) < 8:
+        raise HTTPException(status_code=400, detail="Şifre en az 8 karakter olmalı.")
+    if not istek.ad.strip() or not istek.soyad.strip():
+        raise HTTPException(status_code=400, detail="Ad ve soyad zorunlu.")
+    if not istek.ulke.strip():
+        raise HTTPException(status_code=400, detail="Ülke seçimi zorunlu.")
+    try:
+        from datetime import date as _date
+        _date.fromisoformat(istek.dogum_tarihi)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Geçersiz doğum tarihi.")
+
+    if kullanici_email_ile_getir(email):
+        # NOT: kayıtta "bu e-posta zaten kayıtlı" demek enumeration riski
+        # taşımaz (login'in aksine) - kullanıcı zaten kendi e-postasını
+        # deniyor, bu standart bir UX pattern'i. Giriş'te (aşağıda) FARKLI
+        # davranıyoruz - orada tek tip hata mesajı zorunlu.
+        giris_denemesi_logla(ip, "kayit", False)
+        raise HTTPException(status_code=409, detail="Bu e-posta adresi zaten kayıtlı.")
+
+    sifre_hash = sifre_hashle(istek.sifre)
+    kullanici = kullanici_olustur(
+        email=email, sifre_hash=sifre_hash, eposta_dogrulandi=False,
+        ad=istek.ad.strip(), soyad=istek.soyad.strip(),
+        dogum_tarihi=istek.dogum_tarihi, ulke=istek.ulke.strip(),
+    )
+    giris_denemesi_logla(ip, "kayit", True)
+
+    dogrulama_token = eposta_dogrulama_tokeni_olustur(kullanici["id"])
+    dogrulama_linki = f"http://localhost:8001/eposta-dogrula?token={dogrulama_token}"
+    brevo_eposta_gonder(
+        kullanici["email"],
+        "E-posta adresini doğrula",
+        f"""
+        <p>Merhaba,</p>
+        <p>Hesabını doğrulamak için <a href="{dogrulama_linki}">buraya tıkla</a>.</p>
+        <p>Bu link 24 saat geçerlidir.</p>
+        """,
+    )
+
+    token = oturum_olustur(kullanici["id"])
+    response.set_cookie(
+        key="kullanici_token", value=token, httponly=True,
+        max_age=KULLANICI_TOKEN_SURESI, samesite="lax",
+    )
+    return {"basarili": True, "email": kullanici["email"], "eposta_dogrulandi": False}
+
+_google_state_deposu = {}  # {state: olusturulma_zamani} - basit CSRF koruması, kısa ömürlü
+
+
+@app.get("/google-giris")
+def google_girise_yonlendir():
+    state = secrets.token_urlsafe(16)
+    _google_state_deposu[state] = time.time()
+
+    parametreler = {
+        "client_id": config.GOOGLE_CLIENT_ID,
+        "redirect_uri": config.GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    from urllib.parse import urlencode
+    url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(parametreler)
+    return RedirectResponse(url)
+
+
+@app.get("/google-callback")
+def google_callback(code: str = None, state: str = None, error: str = None):
+    if error or not code:
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}?google_hata=1")
+
+    # CSRF kontrolü: state 10 dakikadan eskiyse ya da hiç yoksa reddet
+    olusturulma = _google_state_deposu.pop(state, None)
+    if not olusturulma or (time.time() - olusturulma) > 600:
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}?google_hata=1")
+
+    # 1) Authorization code'u access token'a çevir
+    token_yaniti = requests.post("https://oauth2.googleapis.com/token", data={
+        "code": code,
+        "client_id": config.GOOGLE_CLIENT_ID,
+        "client_secret": config.GOOGLE_CLIENT_SECRET,
+        "redirect_uri": config.GOOGLE_REDIRECT_URI,
+        "grant_type": "authorization_code",
+    })
+    if not token_yaniti.ok:
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}?google_hata=1")
+    access_token = token_yaniti.json().get("access_token")
+
+    # 2) Access token ile kullanıcı bilgisini çek
+    profil_yaniti = requests.get(
+        "https://www.googleapis.com/oauth2/v3/userinfo",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    if not profil_yaniti.ok:
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}?google_hata=1")
+    profil = profil_yaniti.json()
+
+    google_sub = profil.get("sub")
+    email = (profil.get("email") or "").lower().strip()
+    ad = profil.get("given_name")
+    soyad = profil.get("family_name")
+    eposta_dogrulandi_google = profil.get("email_verified", False)
+
+    if not google_sub or not email:
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}?google_hata=1")
+
+    # 3) Kullanıcıyı bul ya da oluştur/birleştir
+    kullanici = kullanici_google_sub_ile_getir(google_sub)
+
+    if not kullanici:
+        mevcut_email_kullanicisi = kullanici_email_ile_getir(email)
+        if mevcut_email_kullanicisi:
+            # D3 Ek-8: aynı e-posta ile önceden şifreyle kayıtlıysa, hesapları
+            # OTOMATİK BİRLEŞTİR - yeni kullanıcı yaratma, mevcut hesaba
+            # google_sub ekle.
+            kullaniciya_google_sub_ekle(mevcut_email_kullanicisi["id"], google_sub)
+            kullanici = kullanici_email_ile_getir(email)
+        else:
+            yeni = kullanici_olustur(
+                email=email, sifre_hash=None, google_sub=google_sub,
+                eposta_dogrulandi=eposta_dogrulandi_google,
+                ad=ad, soyad=soyad, dogum_tarihi=None, ulke=None,
+            )
+            kullanici = kullanici_email_ile_getir(email)
+
+    if not kullanici["aktif"]:
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}?google_hata=banli")
+
+    ip = "google-oauth"
+    kullanici_girisini_logla(kullanici["id"], ip, "Google OAuth")
+    token = oturum_olustur(kullanici["id"])
+
+    yanit = RedirectResponse(config.FRONTEND_BASE_URL)
+    yanit.set_cookie(
+        key="kullanici_token", value=token, httponly=True,
+        max_age=KULLANICI_TOKEN_SURESI, samesite="lax",
+    )
+    return yanit
+
+
+
+@app.post("/giris")
+def kullanici_giris(istek: GirisIstegi, request: Request, response: Response):
+    ip = _istemci_ip(request)
+    if giris_denemesi_asiri_mi(ip, "giris"):
+        raise HTTPException(status_code=429, detail="Çok fazla deneme yapıldı, lütfen daha sonra tekrar deneyin.")
+
+    email = istek.email.strip().lower()
+    kullanici = kullanici_email_ile_getir(email)
+
+    # D3 Ek-3: enumeration koruması - "e-posta yok" ile "şifre yanlış" için
+    # AYNI hata mesajı ve AYNI HTTP kodu. Saldırganın hangi e-postaların
+    # kayıtlı olduğunu deneme-yanılmayla öğrenmesini engeller.
+    GENEL_HATA = "E-posta veya şifre hatalı."
+
+    if not kullanici or not kullanici["sifre_hash"]:
+        # kullanıcı yok, YA DA sadece Google ile kayıtlı (şifresi yok)
+        giris_denemesi_logla(ip, "giris", False)
+        raise HTTPException(status_code=401, detail=GENEL_HATA)
+
+    if not sifre_dogrula(istek.sifre, kullanici["sifre_hash"]):
+        giris_denemesi_logla(ip, "giris", False)
+        raise HTTPException(status_code=401, detail=GENEL_HATA)
+
+    if not kullanici["aktif"]:
+        raise HTTPException(status_code=403, detail="Hesap askıya alınmış.")
+
+    giris_denemesi_logla(ip, "giris", True)
+    kullanici_girisini_logla(kullanici["id"], ip, request.headers.get("user-agent", "bilinmiyor"))
+    token = oturum_olustur(kullanici["id"])
+    response.set_cookie(
+        key="kullanici_token", value=token, httponly=True,
+        max_age=KULLANICI_TOKEN_SURESI, samesite="lax",
+    )
+    return {"basarili": True, "email": kullanici["email"], "eposta_dogrulandi": kullanici["eposta_dogrulandi"]}
+
+
+def kullanici_dogrula(kullanici_token: str = Cookie(None)) -> dict:
+    """
+    admin_dogrula ile AYNI desen (Depends ile korunan endpoint'lerde
+    kullanılır), farkı: header değil httpOnly COOKIE okuyor (D3 Ek-7 kararı).
+    """
+    if not kullanici_token:
+        raise HTTPException(status_code=401, detail="Giriş yapılmamış.")
+    oturum = oturum_dogrula(kullanici_token, KULLANICI_TOKEN_SURESI)
+    if not oturum:
+        raise HTTPException(status_code=401, detail="Oturum süresi doldu, tekrar giriş yapın.")
+    return oturum
+
+
+@app.get("/eposta-dogrula")
+def eposta_dogrula(token: str):
+    kullanici_id = eposta_dogrulama_tokenini_kullan(token)
+    if not kullanici_id:
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}?dogrulama_hata=1")
+    return RedirectResponse(f"{config.FRONTEND_BASE_URL}?dogrulama_basarili=1")
+
+
+@app.post("/eposta-dogrulama-gonder")
+def eposta_dogrulama_yeniden_gonder(oturum: dict = Depends(kullanici_dogrula)):
+    profil = kullanici_id_ile_getir(oturum["kullanici_id"])
+    if profil["eposta_dogrulandi"]:
+        return {"basarili": True, "zaten_dogrulanmis": True}
+    dogrulama_token = eposta_dogrulama_tokeni_olustur(oturum["kullanici_id"])
+    dogrulama_linki = f"http://localhost:8001/eposta-dogrula?token={dogrulama_token}"
+    gonderildi = brevo_eposta_gonder(
+        profil["email"],
+        "E-posta adresini doğrula",
+        f'<p>Hesabını doğrulamak için <a href="{dogrulama_linki}">buraya tıkla</a>. Bu link 24 saat geçerlidir.</p>',
+    )
+    return {"basarili": gonderildi}
+
+def admin_kullanici_dogrula(oturum: dict = Depends(kullanici_dogrula)) -> dict:
+    """
+    D3: Yeni admin kontrolü - Bearer token değil, kullanici_token cookie'si +
+    kullanicilar.is_admin bayrağı. Eski admin_dogrula (Bearer) hâlâ duruyor
+    (B5'te kaldırılacak) ama yeni admin-only endpoint'ler bunu kullanacak.
+    """
+    profil = kullanici_id_ile_getir(oturum["kullanici_id"])
+    if not profil or not profil["is_admin"]:
+        raise HTTPException(status_code=403, detail="Bu işlem için admin yetkisi gerekiyor.")
+    return oturum
+
+
+@app.post("/cikis")
+def kullanici_cikis(response: Response, kullanici_token: str = Cookie(None)):
+    if kullanici_token:
+        oturum_sil(kullanici_token)
+    response.delete_cookie("kullanici_token")
+    return {"basarili": True}
+
+
+@app.get("/ben")
+def ben_kimim(oturum: dict = Depends(kullanici_dogrula)):
+    profil = kullanici_id_ile_getir(oturum["kullanici_id"])
+    if not profil:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
+    return profil
+
+@app.get("/hesabim/giris-gecmisi")
+def hesabim_giris_gecmisi(oturum: dict = Depends(kullanici_dogrula)):
+    return {"gecmis": kullanici_giris_gecmisi_getir(oturum["kullanici_id"], 10)}
+
+@app.get("/hesabim/kullanim")
+def hesabim_kullanim(oturum: dict = Depends(kullanici_dogrula)):
+    kota = kullanici_kota_durumu_getir(oturum["kullanici_id"], KULLANICI_GUNLUK_SORU_LIMITI)
+    kota["son_30_gun"] = kullanici_kullanim_son_30_gun(oturum["kullanici_id"])
+    return kota
+
+
+class KullaniciAktiflikIstegi(BaseModel):
+    aktif: bool
+
+
+@app.get("/admin/kullanicilar")
+def admin_kullanicilari_listele(yetki: dict = Depends(admin_kullanici_dogrula)):
+    return {"kullanicilar": tum_kullanicilari_listele()}
+
+
+@app.put("/admin/kullanicilar/{kullanici_id}/aktiflik")
+def admin_kullanici_aktiflik_degistir(kullanici_id: str, istek: KullaniciAktiflikIstegi, yetki: dict = Depends(admin_kullanici_dogrula)):
+    if kullanici_id == yetki["kullanici_id"] and not istek.aktif:
+        raise HTTPException(status_code=400, detail="Kendi hesabını banlayamazsın.")
+    kullanici_aktifligini_ayarla(kullanici_id, istek.aktif)
+    return {"basarili": True}
+
+class ProfilGuncelleIstegi(BaseModel):
+    ad: str
+    soyad: str
+
+
+@app.put("/ben")
+def ben_guncelle(istek: ProfilGuncelleIstegi, oturum: dict = Depends(kullanici_dogrula)):
+    if not istek.ad.strip() or not istek.soyad.strip():
+        raise HTTPException(status_code=400, detail="Ad ve soyad zorunlu.")
+    kullanici_bilgilerini_guncelle(oturum["kullanici_id"], istek.ad.strip(), istek.soyad.strip())
+    return {"basarili": True}
 
 @app.post("/admin/giris")
 def admin_giris(istek: AdminGirisIstegi):
@@ -276,6 +613,7 @@ def admin_dogrula(authorization: str = Header(None)):
         del gecerli_admin_tokenlari[token]
         raise HTTPException(status_code=401, detail="Oturum süresi doldu, tekrar giriş yapın")
     return True
+
 
 
 @app.get("/admin/panel")
@@ -313,7 +651,7 @@ def admin_girisler(yetki: bool = Depends(admin_dogrula)):
     return {"girisler": admin_giris_loglarini_getir(5)}
 
 @app.get("/admin/kullanim-detay")
-def admin_kullanim_detay(yetki: bool = Depends(admin_dogrula)):
+def admin_kullanim_detay(yetki: dict = Depends(admin_kullanici_dogrula)):
     return {
         "kota": gunluk_kullanim_getir(),
         "son_30_gun": gunluk_kullanim_son_30_gun(),
@@ -322,18 +660,18 @@ def admin_kullanim_detay(yetki: bool = Depends(admin_dogrula)):
 
 
 @app.get("/admin/cache-listesi")
-def admin_cache_listesi(yetki: bool = Depends(admin_dogrula)):
+def admin_cache_listesi(yetki: dict = Depends(admin_kullanici_dogrula)):
     return {"cache": cache_listesi(20), "istatistik": cache_istatistikleri()}
 
 
 @app.post("/admin/cache/sil")
-def admin_cache_sil(istek: CacheSilIstegi, yetki: bool = Depends(admin_dogrula)):
+def admin_cache_sil(istek: CacheSilIstegi, yetki: dict = Depends(admin_kullanici_dogrula)):
     cache_sil(istek.anahtar)
     return {"basarili": True}
 
 
 @app.post("/admin/cache/tumunu-sil")
-def admin_cache_tumunu_sil(yetki: bool = Depends(admin_dogrula)):
+def admin_cache_tumunu_sil(yetki: dict = Depends(admin_kullanici_dogrula)):
     cache_tumunu_sil()
     return {"basarili": True}
 
@@ -350,7 +688,7 @@ class DomainsKaydetIstegi(BaseModel):
 
 
 @app.get("/admin/domains-config")
-def admin_domains_getir(yetki: bool = Depends(admin_dogrula)):
+def admin_domains_getir(yetki: dict = Depends(admin_kullanici_dogrula)):
     try:
         icerik = domains_yaml_getir()
         return {"icerik": icerik}
@@ -359,7 +697,7 @@ def admin_domains_getir(yetki: bool = Depends(admin_dogrula)):
 
 
 @app.put("/admin/domains-config")
-def admin_domains_kaydet(istek: DomainsKaydetIstegi, yetki: bool = Depends(admin_dogrula)):
+def admin_domains_kaydet(istek: DomainsKaydetIstegi, yetki: dict = Depends(admin_kullanici_dogrula)):
     try:
         domains_yaml_kaydet(istek.icerik)
         return {"basarili": True}
@@ -380,45 +718,54 @@ def domainler():
     return {"domainler": domain_listesi_getir()}
 
 @app.post("/sohbet")
-def yeni_sohbet():
-    yeni_id = yeni_sohbet_olustur()
+def yeni_sohbet(oturum: dict = Depends(kullanici_dogrula)):
+    yeni_id = yeni_sohbet_olustur(oturum["kullanici_id"])
     return {"conversation_id": yeni_id}
 
 
 @app.get("/sohbetler")
-def sohbetler():
-    return {"sohbetler": sohbetleri_listele()}
+def sohbetler(oturum: dict = Depends(kullanici_dogrula)):
+    return {"sohbetler": sohbetleri_listele(oturum["kullanici_id"])}
 
 
 @app.get("/sohbet/{conversation_id}")
-def sohbet_getir(conversation_id: str):
-    return {"mesajlar": sohbet_mesajlarini_getir(conversation_id)}
+def sohbet_getir(conversation_id: str, oturum: dict = Depends(kullanici_dogrula)):
+    if not sohbet_sahibi_mi(conversation_id, oturum["kullanici_id"]):
+        raise HTTPException(status_code=403, detail="Bu sohbete erişim yetkiniz yok.")
+    return {"mesajlar": sohbet_mesajlarini_getir(conversation_id, oturum["kullanici_id"])}
 
 class BaslikGuncelleIstegi(BaseModel):
     baslik: str
 
 
 @app.put("/sohbet/{conversation_id}/baslik")
-def sohbet_baslik_guncelle(conversation_id: str, istek: BaslikGuncelleIstegi):
-    sohbet_adini_guncelle(conversation_id, istek.baslik)
+def sohbet_baslik_guncelle(conversation_id: str, istek: BaslikGuncelleIstegi, oturum: dict = Depends(kullanici_dogrula)):
+    sohbet_adini_guncelle(conversation_id, istek.baslik, oturum["kullanici_id"])
     return {"basarili": True}
 
 @app.delete("/sohbet/{conversation_id}/mesaj/{message_id}/sonrasi")
-def sohbet_mesaj_sonrasini_sil(conversation_id: str, message_id: str):
-    mesaj_ve_sonrasini_sil(conversation_id, message_id)
+def sohbet_mesaj_sonrasini_sil(conversation_id: str, message_id: str, oturum: dict = Depends(kullanici_dogrula)):
+    mesaj_ve_sonrasini_sil(conversation_id, message_id, oturum["kullanici_id"])
     return {"basarili": True}
 
 
 @app.delete("/sohbet/{conversation_id}")
-def sohbet_sil_endpoint(conversation_id: str):
-    sohbet_sil(conversation_id)
+def sohbet_sil_endpoint(conversation_id: str, oturum: dict = Depends(kullanici_dogrula)):
+    sohbet_sil(conversation_id, oturum["kullanici_id"])
     return {"basarili": True}
 
 
 @app.post("/sor")
-async def soru_sor(istek: SoruIstegi):
+async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(kullanici_dogrula)):
     soru = istek.soru.strip()
     conversation_id = istek.conversation_id
+
+    profil = kullanici_id_ile_getir(oturum["kullanici_id"])
+    if not profil["eposta_dogrulandi"]:
+        raise HTTPException(status_code=403, detail="Soru sorabilmek için e-postanı doğrulaman gerekiyor.")
+
+    if not kullanici_kota_kontrol(oturum["kullanici_id"], KULLANICI_GUNLUK_SORU_LIMITI):
+        raise HTTPException(status_code=429, detail="Günlük soru limitine ulaştınız. Yarın tekrar deneyin.")
 
     if soru.lower() == DOGRULA_KOMUTU:
         onceki_cevap = sohbet_cevap_deposu.get(conversation_id, "")
@@ -427,11 +774,15 @@ async def soru_sor(istek: SoruIstegi):
         baglam = "\n\n".join(sohbet_baglam_deposu.get(conversation_id, []))
         sonuc = await sadakat_kontrolu(onceki_cevap, baglam, Settings.llm)
         gunluk_kullanim_arttir(1)
+        kullanici_kota_arttir(oturum["kullanici_id"])
         return {"cevap": f"🔍 Doğrulama sonucu:\n\n{sonuc}", "kaynaklar": []}
 
     if conversation_id:
         aktif_sohbeti_ayarla(conversation_id)
     aktif_domaini_ayarla(istek.aktif_domain)
+
+    if conversation_id and not sohbet_sahibi_mi(conversation_id, oturum["kullanici_id"]):
+        raise HTTPException(status_code=403, detail="Bu sohbete erişim yetkiniz yok.")
 
     if conversation_id:
         mesaj_kaydet(conversation_id, "user", soru)
@@ -481,6 +832,8 @@ async def soru_sor(istek: SoruIstegi):
     if conversation_id:
         mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi)
 
+    kullanici_kota_arttir(oturum["kullanici_id"])
+
     return {
         "cevap": str(sonuc),
         "kaynaklar": kaynaklar_listesi,
@@ -510,7 +863,7 @@ def mesaj_geri_bildirim(message_id: str, istek: GeriBildirimIstegi):
 
 
 @app.get("/admin/geri-bildirimler")
-def admin_geri_bildirimler(yetki: bool = Depends(admin_dogrula)):
+def admin_geri_bildirimler(yetki: dict = Depends(admin_kullanici_dogrula)):
     return {
         "geri_bildirimler": geri_bildirim_listesi(50),
         "uyari": begenmeme_uyarisi(),
@@ -519,11 +872,21 @@ def admin_geri_bildirimler(yetki: bool = Depends(admin_dogrula)):
 
 
 @app.post("/sor-stream")
-async def soru_sor_stream(istek: SoruIstegi):
+async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_dogrula)):
     global son_baglam_parcalari, son_cevap
 
     soru = istek.soru.strip()
     conversation_id = istek.conversation_id
+
+    profil = kullanici_id_ile_getir(oturum["kullanici_id"])
+    if not profil["eposta_dogrulandi"]:
+        raise HTTPException(status_code=403, detail="Soru sorabilmek için e-postanı doğrulaman gerekiyor.")
+
+    if not kullanici_kota_kontrol(oturum["kullanici_id"], KULLANICI_GUNLUK_SORU_LIMITI):
+        raise HTTPException(status_code=429, detail="Günlük soru limitine ulaştınız. Yarın tekrar deneyin.")
+
+    if conversation_id and not sohbet_sahibi_mi(conversation_id, oturum["kullanici_id"]):
+        raise HTTPException(status_code=403, detail="Bu sohbete erişim yetkiniz yok.")
 
     kullanici_mesaj_id = None
     if conversation_id:
@@ -597,6 +960,8 @@ async def soru_sor_stream(istek: SoruIstegi):
         mesaj_id = None
         if conversation_id:
              mesaj_id = mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi, etiketli_toollar)
+
+        kullanici_kota_arttir(oturum["kullanici_id"])
 
         yield sse({
             "tip": "final",

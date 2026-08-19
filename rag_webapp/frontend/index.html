@@ -17,6 +17,9 @@
     overflow: hidden;
   }
 
+.ayarlar-sekme-btn.active { background: #26272b !important; color: white !important; }
+.ayarlar-sekme-btn:hover:not(.active) { background: #1f2023; }
+
   /* ---- SOL PANEL ---- */
   #sidebar {
     width: 260px;
@@ -267,6 +270,7 @@ body.dark .sources { border-top-color:#30313a; }
 .geri-bildirim-btn.secili-begenmeme { background:#faece7; border-color:#993c1d; color:#993c1d; }
 #sohbet-arama-input::placeholder { color: #888; }
 #sohbet-arama-input:focus { border-color: #10a37f; }
+
 .skeleton-item {
   height: 34px;
   border-radius: 8px;
@@ -340,27 +344,280 @@ body.dark .empty-state p { color: #a8a8a8; }
 </style>
 </head>
 <body>
+
+<div id="auth-ekrani" style="display:none; position:fixed; inset:0; background:#f7f7f8; z-index:1000; align-items:center; justify-content:center; overflow-y:auto; padding:24px 0;">
+  <div style="background:white; border-radius:14px; padding:32px; width:380px; max-width:90%; box-shadow:0 4px 24px rgba(0,0,0,0.08);">
+    <h2 style="font-size:18px; margin-bottom:4px;">Makale Araştırma Asistanı</h2>
+    <p id="auth-alt-baslik" style="font-size:13px; color:#888; margin-bottom:20px;">Devam etmek için giriş yap.</p>
+
+    <div id="auth-hata" style="display:none; background:#faece7; color:#993c1d; font-size:12.5px; padding:8px 10px; border-radius:8px; margin-bottom:12px;"></div>
+
+    <!-- Kayıt modunda görünen ek alanlar -->
+    <div id="auth-kayit-alanlari" style="display:none;">
+      <div style="display:flex; gap:8px; margin-bottom:8px;">
+        <div style="flex:1;">
+          <label for="auth-ad-input" class="gorsel-gizli">Ad</label>
+          <input id="auth-ad-input" type="text" placeholder="Ad" style="width:100%; padding:9px 11px; border:1px solid #ddd; border-radius:8px; font-size:13px;">
+        </div>
+        <div style="flex:1;">
+          <label for="auth-soyad-input" class="gorsel-gizli">Soyad</label>
+          <input id="auth-soyad-input" type="text" placeholder="Soyad" style="width:100%; padding:9px 11px; border:1px solid #ddd; border-radius:8px; font-size:13px;">
+        </div>
+      </div>
+      <label for="auth-dogum-input" style="font-size:11.5px; color:#888; display:block; margin-bottom:4px;">Doğum Tarihi</label>
+      <input id="auth-dogum-input" type="date" style="width:100%; padding:9px 11px; border:1px solid #ddd; border-radius:8px; font-size:13px; margin-bottom:8px;">
+      <label for="auth-ulke-input" class="gorsel-gizli">Ülke</label>
+            <label for="auth-ulke-input" class="gorsel-gizli">Ülke</label>
+      <select id="auth-ulke-input" style="width:100%; padding:9px 11px; border:1px solid #ddd; border-radius:8px; font-size:13px; margin-bottom:8px; background:white; color:#333;">
+        <option value="">Ülke seç</option>
+        <option value="TR">Türkiye</option>
+        <option value="AF">Afganistan</option>
+        <option value="ZA">Güney Afrika</option>
+        <option value="AL">Arnavutluk</option>
+        <option value="DZ">Cezayir</option>
+        <option value="DE">Almanya</option>
+        <option value="AD">Andorra</option>
+        <option value="AO">Angola</option>
+        <option value="AG">Antigua ve Barbuda</option>
+        <option value="AR">Arjantin</option>
+        <option value="AM">Ermenistan</option>
+        <option value="AU">Avustralya</option>
+        <option value="AT">Avusturya</option>
+        <option value="AZ">Azerbaycan</option>
+        <option value="BS">Bahamalar</option>
+        <option value="BH">Bahreyn</option>
+        <option value="BD">Bangladeş</option>
+        <option value="BB">Barbados</option>
+        <option value="BE">Belçika</option>
+        <option value="BZ">Belize</option>
+        <option value="BJ">Benin</option>
+        <option value="BT">Butan</option>
+        <option value="BY">Belarus</option>
+        <option value="BO">Bolivya</option>
+        <option value="BA">Bosna Hersek</option>
+        <option value="BW">Botsvana</option>
+        <option value="BR">Brezilya</option>
+        <option value="BN">Brunei</option>
+        <option value="BG">Bulgaristan</option>
+        <option value="BF">Burkina Faso</option>
+        <option value="BI">Burundi</option>
+        <option value="TD">Çad</option>
+        <option value="CZ">Çekya</option>
+        <option value="CN">Çin</option>
+        <option value="DK">Danimarka</option>
+        <option value="DJ">Cibuti</option>
+        <option value="DM">Dominika</option>
+        <option value="DO">Dominik Cumhuriyeti</option>
+        <option value="EC">Ekvador</option>
+        <option value="EG">Mısır</option>
+        <option value="SV">El Salvador</option>
+        <option value="ER">Eritre</option>
+        <option value="EE">Estonya</option>
+        <option value="SZ">Esvatini</option>
+        <option value="ET">Etiyopya</option>
+        <option value="FJ">Fiji</option>
+        <option value="PH">Filipinler</option>
+        <option value="FI">Finlandiya</option>
+        <option value="FR">Fransa</option>
+        <option value="GA">Gabon</option>
+        <option value="GM">Gambiya</option>
+        <option value="GH">Gana</option>
+        <option value="GE">Gürcistan</option>
+        <option value="GD">Grenada</option>
+        <option value="GT">Guatemala</option>
+        <option value="GN">Gine</option>
+        <option value="GW">Gine-Bissau</option>
+        <option value="GY">Guyana</option>
+        <option value="ZA">Güney Afrika</option>
+        <option value="KR">Güney Kore</option>
+        <option value="GQ">Ekvator Ginesi</option>
+        <option value="NL">Hollanda</option>
+        <option value="HN">Honduras</option>
+        <option value="HR">Hırvatistan</option>
+        <option value="IN">Hindistan</option>
+        <option value="ID">Endonezya</option>
+        <option value="IQ">Irak</option>
+        <option value="IR">İran</option>
+        <option value="IE">İrlanda</option>
+        <option value="ES">İspanya</option>
+        <option value="IL">İsrail</option>
+        <option value="SE">İsveç</option>
+        <option value="CH">İsviçre</option>
+        <option value="IT">İtalya</option>
+        <option value="IS">İzlanda</option>
+        <option value="JM">Jamaika</option>
+        <option value="JP">Japonya</option>
+        <option value="YE">Yemen</option>
+        <option value="KH">Kamboçya</option>
+        <option value="CM">Kamerun</option>
+        <option value="CA">Kanada</option>
+        <option value="ME">Karadağ</option>
+        <option value="QA">Katar</option>
+        <option value="KZ">Kazakistan</option>
+        <option value="KE">Kenya</option>
+        <option value="CY">Kıbrıs</option>
+        <option value="KG">Kırgızistan</option>
+        <option value="CO">Kolombiya</option>
+        <option value="KM">Komorlar</option>
+        <option value="CD">Kongo Demokratik Cumhuriyeti</option>
+        <option value="CG">Kongo Cumhuriyeti</option>
+        <option value="XK">Kosova</option>
+        <option value="CR">Kosta Rika</option>
+        <option value="CU">Küba</option>
+        <option value="KW">Kuveyt</option>
+        <option value="LA">Laos</option>
+        <option value="LS">Lesotho</option>
+        <option value="LV">Letonya</option>
+        <option value="LR">Liberya</option>
+        <option value="LY">Libya</option>
+        <option value="LI">Lihtenştayn</option>
+        <option value="LT">Litvanya</option>
+        <option value="LB">Lübnan</option>
+        <option value="LU">Lüksemburg</option>
+        <option value="HU">Macaristan</option>
+        <option value="MG">Madagaskar</option>
+        <option value="MK">Kuzey Makedonya</option>
+        <option value="MW">Malavi</option>
+        <option value="MV">Maldivler</option>
+        <option value="MY">Malezya</option>
+        <option value="ML">Mali</option>
+        <option value="MT">Malta</option>
+        <option value="MA">Fas</option>
+        <option value="MH">Marshall Adaları</option>
+        <option value="MU">Mauritius</option>
+        <option value="MR">Moritanya</option>
+        <option value="MX">Meksika</option>
+        <option value="EG">Mısır</option>
+        <option value="FM">Mikronezya</option>
+        <option value="MD">Moldova</option>
+        <option value="MC">Monako</option>
+        <option value="MN">Moğolistan</option>
+        <option value="MZ">Mozambik</option>
+        <option value="MM">Myanmar</option>
+        <option value="NA">Namibya</option>
+        <option value="NR">Nauru</option>
+        <option value="NP">Nepal</option>
+        <option value="NE">Nijer</option>
+        <option value="NG">Nijerya</option>
+        <option value="NI">Nikaragua</option>
+        <option value="NO">Norveç</option>
+        <option value="NZ">Yeni Zelanda</option>
+        <option value="OM">Umman</option>
+        <option value="PK">Pakistan</option>
+        <option value="PW">Palau</option>
+        <option value="PA">Panama</option>
+        <option value="PG">Papua Yeni Gine</option>
+        <option value="PY">Paraguay</option>
+        <option value="PE">Peru</option>
+        <option value="PL">Polonya</option>
+        <option value="PT">Portekiz</option>
+        <option value="RO">Romanya</option>
+        <option value="RU">Rusya</option>
+        <option value="RW">Ruanda</option>
+        <option value="KN">Saint Kitts ve Nevis</option>
+        <option value="LC">Saint Lucia</option>
+        <option value="VC">Saint Vincent ve Grenadinler</option>
+        <option value="WS">Samoa</option>
+        <option value="SM">San Marino</option>
+        <option value="SN">Senegal</option>
+        <option value="RS">Sırbistan</option>
+        <option value="SC">Seyşeller</option>
+        <option value="SL">Sierra Leone</option>
+        <option value="SG">Singapur</option>
+        <option value="SK">Slovakya</option>
+        <option value="SI">Slovenya</option>
+        <option value="SB">Solomon Adaları</option>
+        <option value="SO">Somali</option>
+        <option value="LK">Sri Lanka</option>
+        <option value="SD">Sudan</option>
+        <option value="SS">Güney Sudan</option>
+        <option value="SR">Surinam</option>
+        <option value="SY">Suriye</option>
+        <option value="SA">Suudi Arabistan</option>
+        <option value="TJ">Tacikistan</option>
+        <option value="TZ">Tanzanya</option>
+        <option value="TH">Tayland</option>
+        <option value="TW">Tayvan</option>
+        <option value="TG">Togo</option>
+        <option value="TO">Tonga</option>
+        <option value="TT">Trinidad ve Tobago</option>
+        <option value="TN">Tunus</option>
+        <option value="TM">Türkmenistan</option>
+        <option value="TV">Tuvalu</option>
+        <option value="UG">Uganda</option>
+        <option value="UA">Ukrayna</option>
+        <option value="UY">Uruguay</option>
+        <option value="UZ">Özbekistan</option>
+        <option value="VU">Vanuatu</option>
+        <option value="VE">Venezuela</option>
+        <option value="VN">Vietnam</option>
+        <option value="AE">Birleşik Arap Emirlikleri</option>
+        <option value="US">Amerika Birleşik Devletleri</option>
+        <option value="GB">Birleşik Krallık</option>
+        <option value="CF">Orta Afrika Cumhuriyeti</option>
+        <option value="ZM">Zambiya</option>
+        <option value="ZW">Zimbabve</option>
+        <option value="DIGER">Diğer</option>
+      </select>
+    </div>
+
+    <label for="auth-email-input" class="gorsel-gizli">E-posta</label>
+    <input id="auth-email-input" type="email" placeholder="E-posta" style="width:100%; padding:9px 11px; border:1px solid #ddd; border-radius:8px; font-size:13px; margin-bottom:8px;">
+    <label for="auth-sifre-input" class="gorsel-gizli">Şifre</label>
+    <input id="auth-sifre-input" type="password" placeholder="Şifre (en az 8 karakter)" style="width:100%; padding:9px 11px; border:1px solid #ddd; border-radius:8px; font-size:13px; margin-bottom:14px;">
+
+    <button id="auth-ana-btn" onclick="authAnaButonaTikla()" style="width:100%; padding:10px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer; font-size:13px; margin-bottom:8px;">Giriş Yap</button>
+    <div style="display:flex; align-items:center; gap:8px; margin:14px 0;">
+      <div style="flex:1; height:1px; background:#eee;"></div>
+      <span style="font-size:11px; color:#999;">veya</span>
+      <div style="flex:1; height:1px; background:#eee;"></div>
+    </div>
+    <button onclick="googleIleDevamEt()" style="width:100%; padding:10px; border-radius:8px; border:1px solid #ddd; background:white; color:#333; cursor:pointer; font-size:13px; display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:8px;">
+      <svg width="16" height="16" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.6 6.5 29.6 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.5 15.9 18.9 13 24 13c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.6 6.5 29.6 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.5 0 10.4-2.1 14.1-5.6l-6.5-5.5C29.5 34.8 26.9 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.6 5.1C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.2 4.3-4.2 5.9l6.5 5.5C40.9 36.8 44 30.9 44 24c0-1.3-.1-2.6-.4-3.5z"/></svg>
+      Google ile devam et
+    </button>
+    <button id="auth-mod-degistir-btn" onclick="authModDegistir()" style="width:100%; padding:10px; border-radius:8px; border:1px solid #ddd; background:white; color:#333; cursor:pointer; font-size:13px;">Hesabın yok mu? Kayıt ol</button>
+  </div>
+</div>
+
 <a href="#chat-area" class="icerige-atla">İçeriğe atla</a>
 <div id="durum-duyuru" class="gorsel-gizli" aria-live="polite" aria-atomic="true"></div>
 
-<aside id="sidebar" role="navigation" aria-label="Sohbet geçmişi">
+<aside id="sidebar" role="navigation" aria-label="Sohbet geçmişi" style="display:none;">
   <div id="sidebar-header">
     <button id="yeni-sohbet-btn" onclick="yeniSohbetBaslat()">+ Yeni Sohbet</button>
     <input id="sohbet-arama-input" type="text" placeholder="Sohbetlerde ara..." aria-label="Sohbetlerde ara" style="width:100%; margin-top:8px; padding:8px 10px; border-radius:8px; border:1px solid #444; background:#2d2d2d; color:#eee; font-size:13px; outline:none;">
   </div>
   <div id="sohbet-listesi"></div>
-  <div id="sidebar-footer" style="padding:12px 16px; border-top:1px solid #333;">
+    <div id="sidebar-footer" style="padding:12px 16px; border-top:1px solid #333;">
     <div style="font-size:11px; color:#999; margin-bottom:4px;">Kullanım Limiti</div>
     <div style="background:#333; border-radius:6px; height:6px; overflow:hidden; margin-bottom:4px;" role="progressbar" aria-label="Günlük kullanım limiti" id="kullanim-progressbar">
       <div id="kullanim-bar" style="background:#10a37f; height:100%; width:0%; transition:width 0.3s;"></div>
     </div>
     <div id="kullanim-metin" style="font-size:11px; color:#999;">-- / --</div>
     <div id="kullanim-sifirlanma" style="font-size:10px; color:#777; margin-top:2px;"></div>
-    <div style="font-size:9px; color:#666; margin-top:4px; line-height:1.3;">Yaklaşık değer, Google AI Studio ile birebir eşleşmeyebilir</div>
+    <div style="font-size:9px; color:#666; margin-top:4px; line-height:1.3; margin-bottom:12px;">Yaklaşık değer, Google AI Studio ile birebir eşleşmeyebilir</div>
+
+    <div style="position:relative; border-top:1px solid #333; padding-top:10px;">
+      <button id="profil-btn" onclick="profilMenusunuAcKapat()" style="width:100%; display:flex; align-items:center; gap:8px; padding:8px; border-radius:8px; border:none; background:transparent; color:#eee; cursor:pointer; text-align:left;">
+        <div style="width:28px; height:28px; border-radius:50%; background:#10a37f; color:white; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; flex-shrink:0;" id="profil-avatar">--</div>
+        <div style="flex:1; min-width:0;">
+          <div id="profil-isim" style="font-size:12.5px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Yükleniyor...</div>
+        </div>
+      </button>
+
+      <div id="profil-menu" style="display:none; position:absolute; bottom:calc(100% + 4px); left:0; right:0; background:#2d2d2d; border:1px solid #444; border-radius:10px; padding:6px; box-shadow:0 4px 16px rgba(0,0,0,0.3); z-index:50;">
+        <button onclick="ayarlarModaliAc()" style="width:100%; text-align:left; padding:8px 10px; border:none; background:transparent; color:#eee; cursor:pointer; font-size:13px; border-radius:6px;">⚙ Settings</button>
+        <button style="width:100%; text-align:left; padding:8px 10px; border:none; background:transparent; color:#eee; cursor:pointer; font-size:13px; border-radius:6px;">🌐 Language</button>
+        <button style="width:100%; text-align:left; padding:8px 10px; border:none; background:transparent; color:#eee; cursor:pointer; font-size:13px; border-radius:6px;">❓ Get help</button>
+        <div style="border-top:1px solid #444; margin:4px 0;"></div>
+        <button onclick="kullaniciCikisYap()" style="width:100%; text-align:left; padding:8px 10px; border:none; background:transparent; color:#e07a6b; cursor:pointer; font-size:13px; border-radius:6px;">↪ Log out</button>
+      </div>
+    </div>
   </div>
 </aside>
 
-<div id="main-chat">
+<div id="main-chat" style="display:none;">
   <header role="banner">
     <h1>Makale Araştırma Asistanı</h1>
     <label for="domain-secici" class="gorsel-gizli">Domain seç</label>
@@ -368,10 +625,13 @@ body.dark .empty-state p { color: #a8a8a8; }
       <option value="">Tüm Alanlar</option>
     </select>
     <button id="talimat-btn" onclick="talimatModalAc()" aria-label="Ek talimat ekle">📝 Talimat</button>
-    <button id="admin-panel-btn" onclick="adminPaneliAc()" style="display:none; font-size:12px; padding:6px 12px; border-radius:8px; border:1px solid #ddd; background:white; color:#666; cursor:pointer;" aria-label="Admin panelini aç">🛠 Admin Paneli</button>
-    <button id="admin-btn" onclick="adminModalAc()" aria-label="Admin girişi">⚙ Admin</button>
   </header>
 
+  <div id="eposta-dogrulama-uyari" style="display:none; background:#3b1f0d; border-bottom:1px solid #c07a1a; color:#facc15; font-size:12.5px; padding:10px 24px; display:none; align-items:center; justify-content:space-between; gap:12px;">
+    <span>E-posta adresin henüz doğrulanmadı. Soru sorabilmek için gelen kutunu kontrol et.</span>
+    <button onclick="dogrulamaEpostasiTekrarGonder()" style="padding:5px 12px; border-radius:6px; border:1px solid #facc15; background:transparent; color:#facc15; cursor:pointer; font-size:12px; flex-shrink:0;">Tekrar Gönder</button>
+  </div>
+  
   <main id="chat-area" role="main" aria-label="Sohbet mesajları" tabindex="-1">
     <div class="empty-state" id="empty-state">
       <h2>Bugün ne araştırmak istersin?</h2>
@@ -422,6 +682,33 @@ body.dark .empty-state p { color: #a8a8a8; }
     <div style="display:flex; gap:8px;">
       <button onclick="talimatKaydet()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Kaydet</button>
       <button onclick="talimatTemizle()" style="flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; background:white; cursor:pointer;">Temizle</button>
+    </div>
+  </div>
+</div>
+
+<div id="ayarlar-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:200; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="ayarlar-baslik">
+  <div style="background:#1a1a1a; color:#eee; border-radius:14px; width:820px; max-width:94%; height:640px; max-height:90vh; display:flex; overflow:hidden; box-shadow:0 8px 32px rgba(0,0,0,0.4);">
+
+    <!-- Sol sekme listesi -->
+    <div style="width:220px; background:#141414; border-right:1px solid #2a2a2a; padding:20px 12px; flex-shrink:0; display:flex; flex-direction:column;">
+      <h2 id="ayarlar-baslik" style="font-size:15px; font-weight:600; padding:8px 10px 16px;">Settings</h2>
+      <div id="ayarlar-sekme-listesi" style="display:flex; flex-direction:column; gap:2px;"></div>
+      <div style="flex:1;"></div>
+      <button onclick="ayarlarModaliKapat()" style="text-align:left; padding:8px 10px; border:none; background:transparent; color:#888; cursor:pointer; font-size:13px;">Kapat</button>
+    </div>
+
+    <!-- Sağ içerik alanı -->
+    <div id="ayarlar-icerik" style="flex:1; padding:28px 32px; overflow-y:auto;"></div>
+  </div>
+</div>
+
+<div id="kullanici-banla-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:400; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="kullanici-banla-baslik">
+  <div style="background:white; border-radius:12px; padding:24px; width:380px; max-width:90%;">
+    <h3 id="kullanici-banla-baslik" style="font-size:15px; margin-bottom:8px;">Emin misin?</h3>
+    <p id="kullanici-banla-mesaj" style="font-size:13px; color:#888; margin-bottom:16px;"></p>
+    <div style="display:flex; gap:8px;">
+      <button id="kullanici-banla-onay-btn" onclick="kullaniciAktiflikOnayla()" style="flex:1; padding:8px; border-radius:8px; border:none; background:#c0392b; color:white; cursor:pointer;">Onayla</button>
+      <button onclick="kullaniciBanlaModaliKapat()" style="flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; background:white; cursor:pointer;">İptal</button>
     </div>
   </div>
 </div>
@@ -602,6 +889,18 @@ body.dark .empty-state p { color: #a8a8a8; }
 <script>
 const API_URL = "http://localhost:8001/sor";
 const API_BASE = "http://localhost:8001";
+
+// D3: API_BASE'e giden HER fetch isteğine otomatik credentials:'include' ekler
+// (kullanici_token httpOnly cookie'sinin gönderilmesi için zorunlu). Admin
+// endpoint'leri (Bearer header kullanıyor) ve dış çağrılar (ipapi.co) bundan
+// etkilenmez - credentials:'include' zararsız, sadece cookie varsa gönderir.
+const _orijinalFetch = window.fetch;
+window.fetch = function (url, options = {}) {
+  if (typeof url === "string" && url.startsWith(API_BASE)) {
+    options = { ...options, credentials: "include" };
+  }
+  return _orijinalFetch(url, options);
+};
 
 let konusmaGecmisi = [];
 let currentConversationId = null;
@@ -1314,7 +1613,10 @@ async function soruGonder() {
 // ---------- ADMİN ----------
 
 let adminToken = localStorage.getItem("adminToken") || null;
-document.getElementById("admin-panel-btn").style.display = adminToken ? "inline-block" : "none";
+const _adminPanelBtn = document.getElementById("admin-panel-btn");
+if (_adminPanelBtn) {
+  _adminPanelBtn.style.display = adminToken ? "inline-block" : "none";
+}
 
 function adminModalAc() {
   if (adminToken) {
@@ -1460,7 +1762,7 @@ async function sohbetleriDeneyerekYukle(deneme = 0) {
 
 async function kotaDeneyerekYukle(deneme = 0) {
   try {
-    const response = await fetch(`${API_BASE}/kullanim-limiti`);
+    const response = await fetch(`${API_BASE}/hesabim/kullanim`);
     if (!response.ok) throw new Error("yanıt başarısız");
     const data = await response.json();
     kullanimBarGuncelle(data);
@@ -1631,15 +1933,27 @@ function temaSec(tema, kaydetVeUygula = true) {
 }
 
 async function genelAyarlariKaydet() {
-  const isim = document.getElementById("ayar-isim-input").value.trim();
+  const ad = document.getElementById("genel-ad-input").value.trim();
+  const soyad = document.getElementById("genel-soyad-input").value.trim();
+  if (!ad || !soyad) {
+    alert("Ad ve soyad zorunlu.");
+    return;
+  }
   try {
-    await fetch(`${API_BASE}/admin/ayarlar`, {
+    const response = await fetch(`${API_BASE}/ben`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${adminToken}` },
-      body: JSON.stringify({ isim: isim, tema: seciliTema }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ad, soyad }),
     });
+    if (!response.ok) throw new Error("Kaydedilemedi");
+
+    mevcutKullanici.ad = ad;
+    mevcutKullanici.soyad = soyad;
+    profilBilgisiniDoldur();
+
     localStorage.setItem("tema", seciliTema);
     temaUygula(seciliTema);
+
     const mesaj = document.getElementById("ayar-kaydedildi-mesaj");
     mesaj.style.display = "block";
     setTimeout(() => mesaj.style.display = "none", 2000);
@@ -1649,17 +1963,13 @@ async function genelAyarlariKaydet() {
 }
 
 async function adminFetch(url, options = {}) {
-  const response = await fetch(url, {
-    ...options,
-    headers: { ...(options.headers || {}), "Authorization": `Bearer ${adminToken}` },
-  });
-  if (response.status === 401) {
-    adminToken = null;
-    localStorage.removeItem("adminToken");
-    document.getElementById("admin-panel-btn").style.display = "none";
-    adminPaneliKapat();
-    modalAc("oturum-sona-erdi-overlay");
-    throw new Error("401 - oturum sona erdi");
+  // D3: Bearer token yerine cookie (credentials:'include' zaten global fetch
+  // sarmalayıcısı tarafından ekleniyor). 401/403 durumunda artık admin
+  // token temizlemiyoruz (o kavram kalktı) - sadece hatayı fırlatıyoruz,
+  // çağıran taraf (domainsYamlYenile gibi) zaten yakalayıp mesaj gösteriyor.
+  const response = await fetch(url, options);
+  if (response.status === 401 || response.status === 403) {
+    throw new Error("Yetkiniz yok ya da oturumunuz sona erdi.");
   }
   return response;
 }
@@ -1741,7 +2051,7 @@ async function cacheListesiniYukle() {
   const listeDiv = document.getElementById("admin-cache-listesi");
   listeDiv.textContent = "Yükleniyor...";
   try {
-    const response = await fetch(`${API_BASE}/admin/cache-listesi`, { headers: { "Authorization": `Bearer ${adminToken}` } });
+    const response = await fetch(`${API_BASE}/admin/cache-listesi`);
     const data = await response.json();
     ozetDiv.textContent = `Toplam ${data.istatistik.toplam_kayit} cache kaydı`;
 
@@ -1784,7 +2094,7 @@ async function cacheTekSilOnayla() {
   try {
     await fetch(`${API_BASE}/admin/cache/sil`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${adminToken}` },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ anahtar: silinecekCacheAnahtari }),
     });
     cacheTekSilModaliKapat();
@@ -1806,7 +2116,6 @@ async function cacheTumunuSilKesin() {
   try {
     await fetch(`${API_BASE}/admin/cache/tumunu-sil`, {
       method: "POST",
-      headers: { "Authorization": `Bearer ${adminToken}` },
     });
     cacheTumunuSilModaliKapat();
     cacheListesiniYukle();
@@ -1830,6 +2139,8 @@ function klavyeKisayollariKapat() {
 // ---------- ESC ile kapatma + Tab odak tuzağı ----------
 
 const ESC_KAPATMA_SIRASI = [
+  { id: "kullanici-banla-overlay", kapat: kullaniciBanlaModaliKapat },
+  { id: "ayarlar-overlay", kapat: ayarlarModaliKapat },
   { id: "oturum-sona-erdi-overlay", kapat: oturumSonaErdiKapat },
   { id: "geri-bildirim-yorum-overlay", kapat: geriBildirimYorumIptal },
   { id: "mesaj-duzenle-overlay", kapat: mesajDuzenleModaliKapat },
@@ -1932,13 +2243,553 @@ function domainSecildi() {
   localStorage.setItem("seciliDomain", seciliDomain);
 }
 
+// ---------- D3: KULLANICI AUTH ----------
+
+function authHataGoster(mesaj) {
+  const el = document.getElementById("auth-hata");
+  el.textContent = mesaj;
+  el.style.display = "block";
+}
+
+function authEkraniniGoster() {
+  document.getElementById("auth-ekrani").style.display = "flex";
+  document.getElementById("sidebar").style.display = "none";
+  document.getElementById("main-chat").style.display = "none";
+}
+
+function authEkraniniGizle() {
+  document.getElementById("auth-ekrani").style.display = "none";
+  document.getElementById("sidebar").style.display = "flex";
+  document.getElementById("main-chat").style.display = "flex";
+}
+
+let mevcutKullanici = null;
+
+async function oturumKontrolEt() {
+  try {
+    const response = await fetch(`${API_BASE}/ben`);
+    if (response.ok) {
+      mevcutKullanici = await response.json();
+      profilBilgisiniDoldur();
+      authEkraniniGizle();
+      return true;
+    }
+  } catch (err) {
+    console.error("Oturum kontrolü başarısız:", err);
+  }
+  authEkraniniGoster();
+  return false;
+}
+
+function profilBilgisiniDoldur() {
+  if (!mevcutKullanici) return;
+  const adSoyad = [mevcutKullanici.ad, mevcutKullanici.soyad].filter(Boolean).join(" ") || mevcutKullanici.email;
+  document.getElementById("profil-isim").textContent = adSoyad;
+  const bas = (mevcutKullanici.ad || mevcutKullanici.email || "?")[0].toUpperCase();
+  document.getElementById("profil-avatar").textContent = bas;
+
+  const uyariDiv = document.getElementById("eposta-dogrulama-uyari");
+  uyariDiv.style.display = mevcutKullanici.eposta_dogrulandi ? "none" : "flex";
+}
+
+async function dogrulamaEpostasiTekrarGonder() {
+  const btn = event.target;
+  btn.disabled = true;
+  btn.textContent = "Gönderiliyor...";
+  try {
+    const response = await fetch(`${API_BASE}/eposta-dogrulama-gonder`, { method: "POST" });
+    const data = await response.json();
+    btn.textContent = data.basarili ? "Gönderildi ✓" : "Gönderilemedi";
+  } catch (err) {
+    btn.textContent = "Gönderilemedi";
+  }
+  setTimeout(() => { btn.disabled = false; btn.textContent = "Tekrar Gönder"; }, 4000);
+}
+
+function profilMenusunuAcKapat() {
+  const menu = document.getElementById("profil-menu");
+  menu.style.display = menu.style.display === "none" ? "block" : "none";
+}
+
+document.addEventListener("click", (e) => {
+  const menu = document.getElementById("profil-menu");
+  const btn = document.getElementById("profil-btn");
+  if (menu.style.display === "block" && !menu.contains(e.target) && !btn.contains(e.target)) {
+    menu.style.display = "none";
+  }
+});
+
+const AYARLAR_SEKMELERI_HERKES = [
+  { id: "general", etiket: "General" },
+  { id: "account", etiket: "Account" },
+  { id: "usage", etiket: "Usage" },
+];
+const AYARLAR_SEKMELERI_ADMIN = [
+  { id: "cache", etiket: "Cache" },
+  { id: "domains", etiket: "Domains" },
+  { id: "feedback", etiket: "Feedback" },
+];
+
+let aktifAyarSekmesi = "general";
+
+function ayarlarModaliAc() {
+  profilMenusunuAcKapat();
+  aktifAyarSekmesi = "general";
+  ayarlarSekmeListesiniCiz();
+  ayarSekmesiniGoster("general");
+  modalAc("ayarlar-overlay");
+}
+
+function ayarlarModaliKapat() {
+  modalKapat("ayarlar-overlay");
+}
+
+function ayarlarSekmeListesiniCiz() {
+  const liste = document.getElementById("ayarlar-sekme-listesi");
+  liste.innerHTML = "";
+
+  const hepsi = mevcutKullanici && mevcutKullanici.is_admin
+    ? [...AYARLAR_SEKMELERI_HERKES, ...AYARLAR_SEKMELERI_ADMIN]
+    : AYARLAR_SEKMELERI_HERKES;
+
+  hepsi.forEach(sekme => {
+    const btn = document.createElement("button");
+    btn.textContent = sekme.etiket;
+    btn.className = "ayarlar-sekme-btn" + (sekme.id === aktifAyarSekmesi ? " active" : "");
+    btn.style.cssText = "text-align:left; padding:9px 10px; border:none; background:transparent; color:#ccc; cursor:pointer; font-size:13.5px; border-radius:8px;";
+    btn.onclick = () => ayarSekmesiniGoster(sekme.id);
+    liste.appendChild(btn);
+  });
+}
+
+function ayarSekmesiniGoster(sekmeId) {
+  aktifAyarSekmesi = sekmeId;
+  ayarlarSekmeListesiniCiz();
+
+  const icerik = document.getElementById("ayarlar-icerik");
+
+  if (sekmeId === "general") {
+    genelSekmesiniCiz(icerik);
+  } else if (sekmeId === "account") {
+    accountSekmesiniCiz(icerik);
+  } else if (sekmeId === "usage") {
+    usageSekmesiniCiz(icerik);
+  } else if (sekmeId === "cache") {
+    cacheSekmesiniCiz(icerik);
+  } else if (sekmeId === "domains") {
+    domainsSekmesiniCiz(icerik);
+  } else if (sekmeId === "feedback") {
+    feedbackSekmesiniCiz(icerik);
+  } else {
+    icerik.innerHTML = `<div style="color:#888; font-size:13px;">"${sekmeId}" sekmesi — içerik yakında eklenecek.</div>`;
+  }
+}
+
+function cacheSekmesiniCiz(icerik) {
+  icerik.innerHTML = `
+    <h2 style="font-size:17px; margin-bottom:16px;">Cache</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+      <div id="admin-cache-ozet" style="font-size:13px; color:#ccc;"></div>
+      <button onclick="cacheTumunuSilOnayla()" style="padding:6px 14px; border-radius:8px; border:1px solid #c0392b; background:transparent; color:#e07a6b; cursor:pointer; font-size:12px;">Tümünü Sil</button>
+    </div>
+    <div id="admin-cache-listesi" style="font-size:13px; color:#ccc;"></div>
+  `;
+  cacheListesiniYukle();
+}
+
+function domainsSekmesiniCiz(icerik) {
+  icerik.innerHTML = `
+    <h2 style="font-size:17px; margin-bottom:8px;">Domains Config</h2>
+    <p style="font-size:12px; color:#888; margin-bottom:14px;">
+      Databricks Volume'deki <code>config/domains.yml</code> dosyasını doğrudan düzenler. Kaydetmeden önce YAML sözdizimi doğrulanır.
+    </p>
+    <label for="domains-yaml-textarea" class="gorsel-gizli">Domains YAML içeriği</label>
+    <textarea id="domains-yaml-textarea" style="width:100%; height:400px; padding:12px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#eee; font-family:'Courier New', monospace; font-size:12.5px; resize:vertical; white-space:pre;"></textarea>
+    <div style="display:flex; gap:8px; margin-top:12px;">
+      <button onclick="domainsYamlKaydet()" style="padding:8px 20px; border-radius:8px; border:none; background:#10a37f; color:white; cursor:pointer; font-size:13px;">Kaydet</button>
+      <button onclick="domainsYamlYenile()" style="padding:8px 20px; border-radius:8px; border:1px solid #444; background:transparent; color:#ccc; cursor:pointer; font-size:13px;">Yenile</button>
+    </div>
+    <div id="domains-yaml-mesaj" style="display:none; font-size:12px; margin-top:10px; padding:8px 10px; border-radius:6px;" role="status"></div>
+  `;
+  domainsYamlYenile();
+}
+
+function feedbackSekmesiniCiz(icerik) {
+  icerik.innerHTML = `
+    <h2 style="font-size:17px; margin-bottom:16px;">Feedback</h2>
+    <div id="admin-feedback-uyari" style="display:none; background:#3b1f0d; border:1px solid #c07a1a; color:#facc15; font-size:12.5px; padding:10px 12px; border-radius:8px; margin-bottom:16px;" role="alert"></div>
+    <div id="admin-feedback-istatistik"></div>
+    <div id="admin-feedback-listesi" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
+  `;
+  feedbackListesiniYukle();
+}
+
+function genelSekmesiniCiz(icerik) {
+  icerik.innerHTML = `
+    <h2 style="font-size:17px; margin-bottom:20px;">General</h2>
+    <div style="margin-bottom:20px; display:flex; gap:10px;">
+      <div>
+        <label for="genel-ad-input" style="font-size:12px; color:#999; display:block; margin-bottom:6px;">Ad</label>
+        <input id="genel-ad-input" type="text" maxlength="100" style="width:160px; padding:8px 10px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#eee; font-size:13px;">
+      </div>
+      <div>
+        <label for="genel-soyad-input" style="font-size:12px; color:#999; display:block; margin-bottom:6px;">Soyad</label>
+        <input id="genel-soyad-input" type="text" maxlength="100" style="width:160px; padding:8px 10px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#eee; font-size:13px;">
+      </div>
+    </div>
+    <div style="margin-bottom:20px;">
+      <div style="font-size:12px; color:#999; display:block; margin-bottom:8px;">Görünüm</div>
+      <div style="display:flex; gap:8px;" role="group" aria-label="Tema seçimi">
+        <button class="tema-btn" data-tema="light" onclick="temaSec('light')" style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">☀ Light</button>
+        <button class="tema-btn" data-tema="dark" onclick="temaSec('dark')" style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">🌙 Dark</button>
+        <button class="tema-btn" data-tema="system" onclick="temaSec('system')" style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">🖥 System</button>
+      </div>
+      <div style="font-size:11px; color:#777; margin-top:8px;">System, şu an OS temanı yansıtır.</div>
+    </div>
+    <button onclick="genelAyarlariKaydet()" style="padding:8px 20px; border-radius:8px; border:none; background:#10a37f; color:white; cursor:pointer; font-size:13px;">Kaydet</button>
+    <div id="ayar-kaydedildi-mesaj" style="display:none; color:#10a37f; font-size:12px; margin-top:8px;" role="status">Kaydedildi.</div>
+  `;
+
+  document.getElementById("genel-ad-input").value = (mevcutKullanici && mevcutKullanici.ad) || "";
+  document.getElementById("genel-soyad-input").value = (mevcutKullanici && mevcutKullanici.soyad) || "";
+  seciliTema = localStorage.getItem("tema") || "system";
+  document.querySelectorAll(".tema-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.tema === seciliTema);
+  });
+}
+function accountSekmesiniCiz(icerik) {
+  if (mevcutKullanici && mevcutKullanici.is_admin) {
+    icerik.innerHTML = `
+      <h2 style="font-size:17px; margin-bottom:16px;">Account — Tüm Kullanıcılar</h2>
+      <div id="admin-kullanicilar-listesi" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
+    `;
+    adminKullanicilariYukle();
+  } else {
+    icerik.innerHTML = `
+      <h2 style="font-size:17px; margin-bottom:16px;">Account</h2>
+      <div style="font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px;">Son Girişler</div>
+      <div id="kendi-giris-gecmisi" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
+    `;
+    kendiGirisGecmisiniYukle();
+  }
+}
+
+function usageSekmesiniCiz(icerik) {
+  if (mevcutKullanici && mevcutKullanici.is_admin) {
+    icerik.innerHTML = `
+      <h2 style="font-size:17px; margin-bottom:16px;">Usage</h2>
+      <div style="font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px;">Kendi Kullanımın</div>
+      <div id="kisisel-kullanim-icerik" style="font-size:13px; color:#ccc; margin-bottom:28px;">Yükleniyor...</div>
+
+      <div style="font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px; border-top:1px solid #2a2a2a; padding-top:20px;">Genel Sistem Kullanımı</div>
+      <div id="genel-kullanim-icerik" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
+    `;
+    kisiselKullanimiYukle();
+    genelKullanimiYukle();
+  } else {
+    icerik.innerHTML = `
+      <h2 style="font-size:17px; margin-bottom:16px;">Usage</h2>
+      <div id="kisisel-kullanim-icerik" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
+    `;
+    kisiselKullanimiYukle();
+  }
+}
+
+async function kisiselKullanimiYukle() {
+  const div = document.getElementById("kisisel-kullanim-icerik");
+  try {
+    const response = await fetch(`${API_BASE}/hesabim/kullanim`);
+    const data = await response.json();
+    const yuzde = data.limit > 0 ? Math.min(100, Math.round((data.kullanilan / data.limit) * 100)) : 0;
+
+    let html = `
+      <div style="font-size:22px; margin-bottom:6px;">${data.kullanilan} / ${data.limit}</div>
+      <div style="background:#2a2a2a; border-radius:6px; height:8px; overflow:hidden; margin-bottom:8px; max-width:320px;">
+        <div style="background:#10a37f; height:100%; width:${yuzde}%;"></div>
+      </div>
+      <div style="font-size:11.5px; color:#888; margin-bottom:20px;">Bugün kalan soru hakkın: ${data.kalan}</div>
+      <div style="font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px;">Son 30 Gün</div>
+    `;
+
+    if (!data.son_30_gun || data.son_30_gun.length === 0) {
+      html += `<div>Henüz veri yok.</div>`;
+    } else {
+      const maxIstek = Math.max(...data.son_30_gun.map(g => g.istek_sayisi), 1);
+      data.son_30_gun.forEach(g => {
+        const barGenislik = Math.round((g.istek_sayisi / maxIstek) * 200);
+        html += `
+          <div style="display:flex; align-items:center; gap:10px; padding:3px 0; font-size:12px;">
+            <span style="width:80px; color:#999; flex-shrink:0;">${g.tarih}</span>
+            <span style="background:#10a37f; height:8px; width:${barGenislik}px; border-radius:4px; flex-shrink:0;"></span>
+            <span style="color:#ccc;">${g.istek_sayisi} istek</span>
+          </div>
+        `;
+      });
+    }
+    div.innerHTML = html;
+  } catch (err) {
+    div.textContent = "Yüklenemedi.";
+  }
+}
+
+async function genelKullanimiYukle() {
+  const div = document.getElementById("genel-kullanim-icerik");
+  try {
+    const response = await fetch(`${API_BASE}/admin/kullanim-detay`);
+    const data = await response.json();
+
+    let html = `
+      <div style="display:flex; gap:24px; margin-bottom:14px;">
+        <div><div style="font-size:11px; color:#999;">RPD (bugün)</div><div style="font-size:20px;">${data.kota.kullanilan} / ${data.kota.limit}</div></div>
+        <div><div style="font-size:11px; color:#999;">RPM (şu an)</div><div style="font-size:20px;">${data.rpm}</div></div>
+      </div>
+      <div style="font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px;">Son 30 Gün</div>
+    `;
+
+    if (data.son_30_gun.length === 0) {
+      html += `<div>Henüz veri yok.</div>`;
+    } else {
+      const maxIstek = Math.max(...data.son_30_gun.map(g => g.istek_sayisi), 1);
+      data.son_30_gun.forEach(g => {
+        const barGenislik = Math.round((g.istek_sayisi / maxIstek) * 200);
+        html += `
+          <div style="display:flex; align-items:center; gap:10px; padding:3px 0; font-size:12px;">
+            <span style="width:80px; color:#999; flex-shrink:0;">${g.tarih}</span>
+            <span style="background:#10a37f; height:8px; width:${barGenislik}px; border-radius:4px; flex-shrink:0;"></span>
+            <span style="color:#ccc;">${g.istek_sayisi} istek · ${g.token_toplam} token</span>
+          </div>
+        `;
+      });
+    }
+    div.innerHTML = html;
+  } catch (err) {
+    div.textContent = "Yüklenemedi.";
+  }
+}
+
+async function kendiGirisGecmisiniYukle() {
+  const div = document.getElementById("kendi-giris-gecmisi");
+  try {
+    const response = await fetch(`${API_BASE}/hesabim/giris-gecmisi`);
+    const data = await response.json();
+    if (data.gecmis.length === 0) {
+      div.textContent = "Henüz giriş kaydı yok.";
+      return;
+    }
+    div.innerHTML = "";
+    data.gecmis.forEach(g => {
+      const satir = document.createElement("div");
+      satir.style.cssText = "display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid #2a2a2a; gap:10px;";
+      satir.innerHTML = `
+        <span style="color:#ccc;">${new Date(g.zaman).toLocaleString("tr-TR")}</span>
+        <span style="color:#888; font-size:11.5px; text-align:right; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${g.ip_adresi || "-"}</span>
+      `;
+      div.appendChild(satir);
+    });
+  } catch (err) {
+    div.textContent = "Yüklenemedi.";
+  }
+}
+
+async function adminKullanicilariYukle() {
+  const div = document.getElementById("admin-kullanicilar-listesi");
+  try {
+    const response = await fetch(`${API_BASE}/admin/kullanicilar`);
+    const data = await response.json();
+    div.innerHTML = "";
+    data.kullanicilar.forEach(k => {
+      const satir = document.createElement("div");
+      satir.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #2a2a2a; gap:10px;";
+
+      const adSoyad = [k.ad, k.soyad].filter(Boolean).join(" ") || "(isim yok)";
+      const rozetler = [
+        k.is_admin ? '<span style="background:#10a37f; color:white; font-size:10px; padding:2px 6px; border-radius:4px;">Admin</span>' : "",
+        !k.aktif ? '<span style="background:#c0392b; color:white; font-size:10px; padding:2px 6px; border-radius:4px;">Banlı</span>' : "",
+      ].filter(Boolean).join(" ");
+
+      const solTaraf = document.createElement("div");
+      solTaraf.style.cssText = "flex:1; min-width:0;";
+      solTaraf.innerHTML = `
+        <div style="font-size:13px; color:#eee;">${adSoyad} ${rozetler}</div>
+        <div style="font-size:11.5px; color:#888;">${k.email} · kayıt: ${new Date(k.created_at).toLocaleDateString("tr-TR")}</div>
+      `;
+
+      const sagTaraf = document.createElement("div");
+      if (!k.is_admin) {
+        const btn = document.createElement("button");
+        btn.textContent = k.aktif ? "Banla" : "Aktifleştir";
+        btn.style.cssText = `padding:5px 12px; border-radius:6px; border:1px solid ${k.aktif ? '#c0392b' : '#10a37f'}; background:transparent; color:${k.aktif ? '#e07a6b' : '#10a37f'}; cursor:pointer; font-size:11.5px; flex-shrink:0;`;
+        btn.onclick = () => kullaniciAktiflikDegistir(k.id, !k.aktif);
+        sagTaraf.appendChild(btn);
+      }
+
+      satir.appendChild(solTaraf);
+      satir.appendChild(sagTaraf);
+      div.appendChild(satir);
+    });
+  } catch (err) {
+    div.textContent = "Yüklenemedi.";
+  }
+}
+
+let _banlanacakKullaniciId = null;
+let _banlanacakYeniDurum = null;
+
+function kullaniciAktiflikDegistir(kullaniciId, yeniDurum) {
+  _banlanacakKullaniciId = kullaniciId;
+  _banlanacakYeniDurum = yeniDurum;
+  document.getElementById("kullanici-banla-mesaj").textContent = yeniDurum
+    ? "Bu kullanıcıyı tekrar aktifleştirmek istediğine emin misin?"
+    : "Bu kullanıcıyı banlamak istediğine emin misin? Tüm oturumları sonlandırılacak.";
+  document.getElementById("kullanici-banla-onay-btn").textContent = yeniDurum ? "Aktifleştir" : "Banla";
+  document.getElementById("kullanici-banla-onay-btn").style.background = yeniDurum ? "#10a37f" : "#c0392b";
+  modalAc("kullanici-banla-overlay");
+}
+
+function kullaniciBanlaModaliKapat() {
+  modalKapat("kullanici-banla-overlay");
+  _banlanacakKullaniciId = null;
+  _banlanacakYeniDurum = null;
+}
+
+async function kullaniciAktiflikOnayla() {
+  if (!_banlanacakKullaniciId) return;
+  try {
+    await fetch(`${API_BASE}/admin/kullanicilar/${_banlanacakKullaniciId}/aktiflik`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ aktif: _banlanacakYeniDurum }),
+    });
+    kullaniciBanlaModaliKapat();
+    adminKullanicilariYukle();
+  } catch (err) {
+    console.error("İşlem başarısız:", err);
+  }
+}
+
+async function girisYap() {
+  const email = document.getElementById("auth-email-input").value.trim();
+  const sifre = document.getElementById("auth-sifre-input").value;
+  document.getElementById("auth-hata").style.display = "none";
+
+  try {
+    const response = await fetch(`${API_BASE}/giris`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, sifre }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      authHataGoster(data.detail || "Giriş başarısız.");
+      return;
+    }
+    const benResponse = await fetch(`${API_BASE}/ben`);
+    mevcutKullanici = await benResponse.json();
+    profilBilgisiniDoldur();
+
+    authEkraniniGizle();
+    baslangicVerileriniYukle();
+  } catch (err) {
+    authHataGoster("Bağlantı hatası, tekrar deneyin.");
+  }
+}
+
+let authModu = "giris"; // "giris" | "kayit"
+
+function authModDegistir() {
+  authModu = authModu === "giris" ? "kayit" : "giris";
+  const kayitModuMu = authModu === "kayit";
+
+  document.getElementById("auth-kayit-alanlari").style.display = kayitModuMu ? "block" : "none";
+  document.getElementById("auth-alt-baslik").textContent = kayitModuMu
+    ? "Yeni hesap oluşturmak için bilgilerini gir."
+    : "Devam etmek için giriş yap.";
+  document.getElementById("auth-ana-btn").textContent = kayitModuMu ? "Hesap Oluştur" : "Giriş Yap";
+  document.getElementById("auth-mod-degistir-btn").textContent = kayitModuMu
+    ? "Zaten hesabın var mı? Giriş yap"
+    : "Hesabın yok mu? Kayıt ol";
+  document.getElementById("auth-hata").style.display = "none";
+}
+
+function authAnaButonaTikla() {
+  if (authModu === "giris") {
+    girisYap();
+  } else {
+    kayitOl();
+  }
+}
+
+async function kayitOl() {
+  const email = document.getElementById("auth-email-input").value.trim();
+  const sifre = document.getElementById("auth-sifre-input").value;
+  const ad = document.getElementById("auth-ad-input").value.trim();
+  const soyad = document.getElementById("auth-soyad-input").value.trim();
+  const dogum_tarihi = document.getElementById("auth-dogum-input").value;
+  const ulke = document.getElementById("auth-ulke-input").value.trim();
+  document.getElementById("auth-hata").style.display = "none";
+
+  if (!ad || !soyad || !dogum_tarihi || !ulke) {
+    authHataGoster("Tüm alanları doldurman gerekiyor.");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/kayit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, sifre, ad, soyad, dogum_tarihi, ulke }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      authHataGoster(data.detail || "Kayıt başarısız.");
+      return;
+    }
+    const benResponse = await fetch(`${API_BASE}/ben`);
+    mevcutKullanici = await benResponse.json();
+    profilBilgisiniDoldur();
+
+    authEkraniniGizle();
+    baslangicVerileriniYukle();
+  } catch (err) {
+    authHataGoster("Bağlantı hatası, tekrar deneyin.");
+  }
+}
+
+async function kullaniciCikisYap() {
+  try {
+    await fetch(`${API_BASE}/cikis`, { method: "POST" });
+  } catch (err) {
+    console.error("Çıkış hatası:", err);
+  }
+  // D3: hesap değiştiğinde eski kullanıcının state'i temizlenmiyordu -
+  // F5 olmadan yeni kullanıcının verisiyle karışabiliyordu. Tam sıfırlama.
+  mevcutKullanici = null;
+  tumSohbetler = [];
+  currentConversationId = null;
+  konusmaGecmisi = [];
+  document.getElementById("sohbet-listesi").innerHTML = "";
+  chatArea.innerHTML = "";
+  authEkraniniGoster();
+}
+
 function baslangicVerileriniYukle() {
   sohbetleriDeneyerekYukle();
   kotaDeneyerekYukle();
   domainleriYukle();
 }
 
-baslangicVerileriniYukle();
+async function uygulamayiBaslat() {
+  const girisliMi = await oturumKontrolEt();
+  if (girisliMi) {
+    baslangicVerileriniYukle();
+  }
+}
+
+function googleIleDevamEt() {
+  window.location.href = `${API_BASE}/google-giris`;
+}
+
+uygulamayiBaslat();
 </script>
 
 </body>

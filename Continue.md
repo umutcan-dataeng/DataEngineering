@@ -1,3 +1,25 @@
+PS C:\Users\umut\Desktop\ArticlesPipeline\rag_webapp\backend> cd C:\Users\umut\Desktop\ArticlesPipeline\rag_webapp\frontend
+>> python -m http.server 5500
+Serving HTTP on :: port 5500 (http://[::]:5500/) ...
+::1 - - [19/Aug/2026 20:01:47] "GET /index.html HTTP/1.1" 200 -
+::ffff:127.0.0.1 - - [19/Aug/2026 20:01:55] "GET /index.html HTTP/1.1" 200 -
+::ffff:127.0.0.1 - - [19/Aug/2026 20:01:55] code 404, message File not found
+::ffff:127.0.0.1 - - [19/Aug/2026 20:01:55] "GET /favicon.ico HTTP/1.1" 404 -
+
+"http://localhost:5500/index.html"
+
+
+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 Client Secret
+989194853860-rhcc16uijd6jurtjdl5f69aaot541ft6.apps.googleusercontent.com Client ID
+
+
+
+Gerçek kalan işler
+Şifre sıfırlama — "şifremi unuttum" akışı. Brevo altyapısı zaten kurulu (brevo_eposta_gonder), sifre_sifirlama_token tablosu da hazır bekliyor, hiç kullanılmadı. Bu, Brevo işinin bitmemiş son parçası.
+B5 — eski admin kod temizliği. main.py'de hâlâ duran admin_dogrula, gecerli_admin_tokenlari, /admin/giris (eski Bearer akışı), index.html'de admin-overlay modalı, adminGirisYap/adminCikisYap/adminFetch gibi artık hiçbir UI elemanının çağırmadığı ölü kod. Zararsız ama temizlenmeli.
+
+Sıradaki adım hangisi olsun — şifre sıfırlama mı, yoksa B5 temizliği mi? İkisi de görece küçük, şifre sıfırlama biraz daha fazla kod (yeni endpoint'ler + frontend formu), B5 ise sadece silme işlemi.
+
 ![alt text](image.png)
 ![alt text](image-1.png)
 ![alt text](image-2.png)

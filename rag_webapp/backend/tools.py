@@ -168,6 +168,78 @@ BEGIN
             ON data_article_embeddings USING GIN (text_search);
     END IF;
 END $$;
+/* D3: Kullanıcı hesapları */
+CREATE TABLE IF NOT EXISTS kullanicilar (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT UNIQUE NOT NULL,
+    sifre_hash TEXT,
+    google_sub TEXT UNIQUE,
+    eposta_dogrulandi BOOLEAN NOT NULL DEFAULT FALSE,
+    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS kullanici_oturumlari (
+    token UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kullanici_id UUID NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    olusturulma_zamani TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS eposta_dogrulama_token (
+    token UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kullanici_id UUID NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    son_kullanma TIMESTAMP NOT NULL,
+    kullanildi BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sifre_sifirlama_token (
+    token UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kullanici_id UUID NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    son_kullanma TIMESTAMP NOT NULL,
+    kullanildi BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS kullanici_gunluk_kullanim (
+    kullanici_id UUID NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    tarih DATE NOT NULL,
+    istek_sayisi INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (kullanici_id, tarih)
+);
+
+CREATE TABLE IF NOT EXISTS giris_deneme_loglari (
+    id SERIAL PRIMARY KEY,
+    ip_adresi TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    basarili BOOLEAN NOT NULL,
+    zaman TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS giris_deneme_idx ON giris_deneme_loglari (ip_adresi, endpoint, zaman);
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES kullanicilar(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS conversations_user_id_idx ON conversations (user_id);
+/* D3 Ek: Kayıt formu genişletmesi - ad/soyad/doğum tarihi/ülke.
+   Google OAuth ile kayıtta bunlar boş gelebilir (Google bazılarını verir,
+   bazılarını vermez) - NOT NULL zorlanmıyor, backend seviyesinde e-posta+
+   şifre kaydında zorunlu tutuluyor. */
+ALTER TABLE kullanicilar ADD COLUMN IF NOT EXISTS ad TEXT;
+ALTER TABLE kullanicilar ADD COLUMN IF NOT EXISTS soyad TEXT;
+ALTER TABLE kullanicilar ADD COLUMN IF NOT EXISTS dogum_tarihi DATE;
+ALTER TABLE kullanicilar ADD COLUMN IF NOT EXISTS ulke TEXT;
+/* D3 Ek: Admin artık ayrı şifre değil, kullanıcı bayrağı. Eski
+   ADMIN_PASSWORD akışı bir sonraki adımda tamamen kaldırılacak. */
+ALTER TABLE kullanicilar ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
+/* D3: Kullanıcı giriş geçmişi - Account sekmesinde "kendi giriş takibi"
+   (normal kullanıcı) ve "tüm hesapların girişi" (admin) için. */
+CREATE TABLE IF NOT EXISTS kullanici_giris_gecmisi (
+    id SERIAL PRIMARY KEY,
+    kullanici_id UUID NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    ip_adresi TEXT,
+    cihaz TEXT,
+    zaman TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS kullanici_giris_gecmisi_idx ON kullanici_giris_gecmisi (kullanici_id, zaman DESC);
 """
 
 
@@ -375,6 +447,343 @@ def admin_giris_logla(cihaz: str = None, konum: str = None):
     cur.close()
     conn.close()
 
+import bcrypt
+
+
+# ============================================================
+# D3: Kullanıcı Auth
+# ============================================================
+
+def sifre_hashle(sifre: str) -> str:
+    """
+    bcrypt otomatik salt üretir, hash'in içine gömer - ayrı salt saklamaya
+    gerek yok. Dönen string zaten "$2b$..." formatında, DB'ye direkt yazılır.
+    """
+    return bcrypt.hashpw(sifre.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def sifre_dogrula(sifre: str, hash_degeri: str) -> bool:
+    return bcrypt.checkpw(sifre.encode("utf-8"), hash_degeri.encode("utf-8"))
+
+
+def kullanici_olustur(email: str, sifre_hash: str = None, google_sub: str = None,
+                       eposta_dogrulandi: bool = False, ad: str = None, soyad: str = None,
+                       dogum_tarihi: str = None, ulke: str = None) -> dict:
+    """
+    dogum_tarihi: 'YYYY-MM-DD' formatında string bekleniyor, psycopg2 bunu
+    otomatik DATE'e çevirir. Google OAuth akışında (Adım sonrası) bu alanlar
+    None kalabilir - NOT NULL zorlanmıyor.
+    """
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO kullanicilar (email, sifre_hash, google_sub, eposta_dogrulandi, "
+        "ad, soyad, dogum_tarihi, ulke) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, email",
+        (email.lower().strip(), sifre_hash, google_sub, eposta_dogrulandi,
+         ad, soyad, dogum_tarihi, ulke),
+    )
+    satir = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"id": str(satir[0]), "email": satir[1]}
+
+def kullanici_girisini_logla(kullanici_id: str, ip_adresi: str, cihaz: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO kullanici_giris_gecmisi (kullanici_id, ip_adresi, cihaz) VALUES (%s, %s, %s)",
+        (kullanici_id, ip_adresi, cihaz),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def kullanici_giris_gecmisi_getir(kullanici_id: str, limit: int = 10) -> list[dict]:
+    satirlar = pgvector_sorgula(
+        "SELECT ip_adresi, cihaz, zaman FROM kullanici_giris_gecmisi "
+        "WHERE kullanici_id = %s ORDER BY zaman DESC LIMIT %s",
+        (kullanici_id, limit),
+    )
+    return [{"ip_adresi": ip, "cihaz": cihaz, "zaman": str(zaman)} for ip, cihaz, zaman in satirlar]
+
+
+def tum_kullanicilari_listele() -> list[dict]:
+    """D3: Admin - tüm hesapları listeler (Account sekmesi, admin görünümü)."""
+    satirlar = pgvector_sorgula(
+        "SELECT id, email, ad, soyad, is_admin, aktif, eposta_dogrulandi, created_at "
+        "FROM kullanicilar ORDER BY created_at DESC",
+        (),
+    )
+    return [
+        {
+            "id": str(id_), "email": email, "ad": ad, "soyad": soyad,
+            "is_admin": is_admin, "aktif": aktif, "eposta_dogrulandi": dogrulandi,
+            "created_at": str(created_at),
+        }
+        for id_, email, ad, soyad, is_admin, aktif, dogrulandi, created_at in satirlar
+    ]
+
+
+def kullanici_aktifligini_ayarla(kullanici_id: str, aktif: bool):
+    """D3: Admin - kullanıcıyı banlar (aktif=False) ya da geri açar (aktif=True).
+    Ayrıca banlarken tüm oturumlarını da düşürür - anında etkili olsun diye."""
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("UPDATE kullanicilar SET aktif = %s WHERE id = %s", (aktif, kullanici_id))
+    conn.commit()
+    cur.close()
+    conn.close()
+    if not aktif:
+        kullanicinin_tum_oturumlarini_sil(kullanici_id)
+
+
+def kullanici_email_ile_getir(email: str) -> dict | None:
+    satirlar = pgvector_sorgula(
+        "SELECT id, email, sifre_hash, google_sub, eposta_dogrulandi, aktif, "
+        "ad, soyad, is_admin "
+        "FROM kullanicilar WHERE email = %s",
+        (email.lower().strip(),),
+    )
+    if not satirlar:
+        return None
+    id_, email_, sifre_hash, google_sub, dogrulandi, aktif, ad, soyad, is_admin = satirlar[0]
+    return {
+        "id": str(id_), "email": email_, "sifre_hash": sifre_hash,
+        "google_sub": google_sub, "eposta_dogrulandi": dogrulandi, "aktif": aktif,
+        "ad": ad, "soyad": soyad, "is_admin": is_admin,
+    }
+
+def kullanici_id_ile_getir(kullanici_id: str) -> dict | None:
+    satirlar = pgvector_sorgula(
+        "SELECT id, email, ad, soyad, is_admin, eposta_dogrulandi, dogum_tarihi, ulke "
+        "FROM kullanicilar WHERE id = %s",
+        (kullanici_id,),
+    )
+    if not satirlar:
+        return None
+    id_, email, ad, soyad, is_admin, dogrulandi, dogum_tarihi, ulke = satirlar[0]
+    return {
+        "id": str(id_), "email": email, "ad": ad, "soyad": soyad,
+        "is_admin": is_admin, "eposta_dogrulandi": dogrulandi,
+        "dogum_tarihi": str(dogum_tarihi) if dogum_tarihi else None, "ulke": ulke,
+    }
+
+
+def kullanici_google_sub_ile_getir(google_sub: str) -> dict | None:
+    satirlar = pgvector_sorgula(
+        "SELECT id, email, sifre_hash, google_sub, eposta_dogrulandi, aktif "
+        "FROM kullanicilar WHERE google_sub = %s",
+        (google_sub,),
+    )
+    if not satirlar:
+        return None
+    id_, email_, sifre_hash, google_sub_, dogrulandi, aktif = satirlar[0]
+    return {
+        "id": str(id_), "email": email_, "sifre_hash": sifre_hash,
+        "google_sub": google_sub_, "eposta_dogrulandi": dogrulandi, "aktif": aktif,
+    }
+
+
+def kullaniciya_google_sub_ekle(kullanici_id: str, google_sub: str):
+    """
+    D3 Ek-8: Hesap birleştirme. Kullanıcı önce e-posta+şifre ile kayıtlıysa,
+    sonra aynı e-postayla Google girişi denerse, mevcut hesaba google_sub
+    eklenir - yeni bir kullanıcı YARATILMAZ. Bu fonksiyon o birleştirmeyi yapar.
+    """
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE kullanicilar SET google_sub = %s WHERE id = %s",
+        (google_sub, kullanici_id),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def kullanici_eposta_dogrula(kullanici_id: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE kullanicilar SET eposta_dogrulandi = TRUE WHERE id = %s",
+        (kullanici_id,),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def kullanici_sifre_guncelle(kullanici_id: str, yeni_sifre_hash: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE kullanicilar SET sifre_hash = %s WHERE id = %s",
+        (yeni_sifre_hash, kullanici_id),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def kullanici_bilgilerini_guncelle(kullanici_id: str, ad: str, soyad: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE kullanicilar SET ad = %s, soyad = %s WHERE id = %s",
+        (ad, soyad, kullanici_id),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def giris_denemesi_asiri_mi(ip_adresi: str, endpoint: str, limit: int = 5, pencere_dakika: int = 15) -> bool:
+    """
+    D3 Ek-2: Brute-force koruması. Son `pencere_dakika` içinde, bu IP'den bu
+    endpoint'e (giris/kayit) `limit`'ten fazla BAŞARISIZ deneme varsa True
+    döner - çağıran taraf bu durumda 429 döndürmeli.
+
+    Sadece BAŞARISIZ denemeler sayılır - meşru bir kullanıcının birkaç kez
+    doğru şifreyle giriş yapması (farklı cihazlar, sekmeler) limite dahil
+    olmaz, sadece ardışık yanlış denemeler.
+    """
+    satirlar = pgvector_sorgula(
+        "SELECT COUNT(*) FROM giris_deneme_loglari "
+        "WHERE ip_adresi = %s AND endpoint = %s AND basarili = FALSE "
+        "AND zaman > NOW() - INTERVAL '%s minutes'",
+        (ip_adresi, endpoint, pencere_dakika),
+    )
+    return satirlar[0][0] >= limit
+
+
+def giris_denemesi_logla(ip_adresi: str, endpoint: str, basarili: bool):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO giris_deneme_loglari (ip_adresi, endpoint, basarili) VALUES (%s, %s, %s)",
+        (ip_adresi, endpoint, basarili),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def oturum_olustur(kullanici_id: str) -> str:
+    """
+    Admin'in RAM dict deseninin KALICI hali - restart'tan etkilenmez.
+    Dönüş: token (UUID string, DB tarafından üretiliyor).
+    """
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO kullanici_oturumlari (kullanici_id) VALUES (%s) RETURNING token",
+        (kullanici_id,),
+    )
+    token = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return str(token)
+
+
+def oturum_dogrula(token: str, sure_saniye: int) -> dict | None:
+
+    
+
+    """
+    Token'ı doğrular, süresi dolmuşsa None döner (ve satırı DB'den siler -
+    admin'in "del gecerli_admin_tokenlari[token]" davranışının DB karşılığı).
+
+    Dönüş: {'kullanici_id':..., 'email':..., 'aktif':...} ya da None.
+    """
+    satirlar = pgvector_sorgula(
+        "SELECT o.kullanici_id, o.olusturulma_zamani, k.email, k.aktif "
+        "FROM kullanici_oturumlari o JOIN kullanicilar k ON k.id = o.kullanici_id "
+        "WHERE o.token = %s",
+        (token,),
+    )
+    if not satirlar:
+        return None
+    kullanici_id, olusturulma, email, aktif = satirlar[0]
+    from datetime import datetime as _datetime
+    if (_datetime.now() - olusturulma).total_seconds() > sure_saniye:
+        oturum_sil(token)
+        return None
+
+    if not aktif:
+        return None
+
+    return {"kullanici_id": str(kullanici_id), "email": email}
+
+
+def oturum_sil(token: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM kullanici_oturumlari WHERE token = %s", (token,))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+def kullanicinin_tum_oturumlarini_sil(kullanici_id: str):
+    """
+    Şifre değiştiğinde çağrılır - tüm cihazlardaki eski oturumlar geçersiz
+    kılınır (güvenlik best-practice: şifre değişince her yerden çıkış).
+    """
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM kullanici_oturumlari WHERE kullanici_id = %s", (kullanici_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def kullanici_kota_kontrol(user_id: str, gunluk_limit: int) -> bool:
+    satirlar = pgvector_sorgula(
+        "SELECT istek_sayisi FROM kullanici_gunluk_kullanim WHERE kullanici_id = %s AND tarih = CURRENT_DATE",
+        (user_id,),
+    )
+    kullanilan = satirlar[0][0] if satirlar else 0
+    return kullanilan < gunluk_limit
+
+def sohbet_sahibi_mi(conversation_id: str, user_id: str) -> bool:
+    satirlar = pgvector_sorgula(
+        "SELECT 1 FROM conversations WHERE id = %s AND user_id = %s",
+        (conversation_id, user_id),
+    )
+    return len(satirlar) > 0
+
+
+def kullanici_kota_arttir(user_id: str, adet: int = 1):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO kullanici_gunluk_kullanim (kullanici_id, tarih, istek_sayisi) "
+        "VALUES (%s, CURRENT_DATE, %s) "
+        "ON CONFLICT (kullanici_id, tarih) DO UPDATE SET istek_sayisi = kullanici_gunluk_kullanim.istek_sayisi + %s",
+        (user_id, adet, adet),
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def kullanici_kota_durumu_getir(user_id: str, gunluk_limit: int) -> dict:
+    satirlar = pgvector_sorgula(
+        "SELECT istek_sayisi FROM kullanici_gunluk_kullanim WHERE kullanici_id = %s AND tarih = CURRENT_DATE",
+        (user_id,),
+    )
+    kullanilan = satirlar[0][0] if satirlar else 0
+    return {"kullanilan": kullanilan, "limit": gunluk_limit, "kalan": max(0, gunluk_limit - kullanilan)}
+
+def kullanici_kullanim_son_30_gun(user_id: str) -> list[dict]:
+    satirlar = pgvector_sorgula(
+        "SELECT tarih, istek_sayisi FROM kullanici_gunluk_kullanim "
+        "WHERE kullanici_id = %s AND tarih >= CURRENT_DATE - INTERVAL '30 days' "
+        "ORDER BY tarih DESC",
+        (user_id,),
+    )
+    return [{"tarih": str(tarih), "istek_sayisi": istek} for tarih, istek in satirlar]
+
 
 def admin_giris_loglarini_getir(n: int = 5) -> list[dict]:
     satirlar = pgvector_sorgula(
@@ -448,10 +857,13 @@ def gunluk_kullanim_getir() -> dict:
 OZET_VERSIYON = "v1"
 
 #boş bir conversations satırı açar, id'sini döner. baslik şimdilik NULL.
-def yeni_sohbet_olustur() -> str:
+def yeni_sohbet_olustur(user_id: str) -> str:
     conn = psycopg2.connect(**PG_BAGLANTI)
     cur = conn.cursor()
-    cur.execute("INSERT INTO conversations (baslik) VALUES (NULL) RETURNING id")
+    cur.execute(
+        "INSERT INTO conversations (baslik, user_id) VALUES (NULL, %s) RETURNING id",
+        (user_id,),
+    )
     yeni_id = cur.fetchone()[0]
     conn.commit()
     cur.close()
@@ -462,15 +874,16 @@ def yeni_sohbet_olustur() -> str:
 # baslik boşsa onu kısaltıp ([:50]) başlık olarak kullanıyor — 
 # böylece sen elle başlık girmesen bile sol panelde anlamlı bir şey görünür.
 
-def sohbetleri_listele() -> list[dict]:
+def sohbetleri_listele(user_id: str) -> list[dict]:
     satirlar = pgvector_sorgula(
         """
         SELECT c.id, c.baslik, c.updated_at,
                (SELECT icerik FROM messages WHERE conversation_id = c.id AND rol = 'user' ORDER BY created_at ASC LIMIT 1)
         FROM conversations c
+        WHERE c.user_id = %s
         ORDER BY c.updated_at DESC
         """,
-        (),
+        (user_id,),
     )
     return [
         {
@@ -482,15 +895,23 @@ def sohbetleri_listele() -> list[dict]:
     ]
 
 
-def sohbet_mesajlarini_getir(conversation_id: str) -> list[dict]:
+def sohbet_mesajlarini_getir(conversation_id: str, user_id: str) -> list[dict]:
+    """
+    D3: JOIN ile conversations.user_id kontrolü SQL seviyesinde yapılıyor -
+    başka bir kullanıcının conversation_id'sini tahmin edip (UUID olduğu için
+    zor ama imkansız değil) mesajlarını okumaya çalışırsa, WHERE koşulu hiç
+    eşleşmez, boş liste döner. Uygulama katmanında "if sahibi değilse hata
+    ver" yerine, SQL'in kendisi filtreliyor - unutulma riski yok.
+    """
     satirlar = pgvector_sorgula(
         """
-        SELECT id, rol, icerik, kaynaklar, araclar, geri_bildirim, created_at
-        FROM messages
-        WHERE conversation_id = %s
-        ORDER BY created_at ASC
+        SELECT m.id, m.rol, m.icerik, m.kaynaklar, m.araclar, m.geri_bildirim, m.created_at
+        FROM messages m
+        JOIN conversations c ON c.id = m.conversation_id
+        WHERE m.conversation_id = %s AND c.user_id = %s
+        ORDER BY m.created_at ASC
         """,
-        (conversation_id,),
+        (conversation_id, user_id),
     )
     return [
         {
@@ -579,32 +1000,34 @@ async def oncul_kaynagi_ozetle_async(konumlar: list[int]) -> dict:
         "kaynaklar": [{"title": m["title"], "link": m["link"]} for m in secilenler],
     }
 
-def sohbet_adini_guncelle(conversation_id: str, yeni_baslik: str):
+def sohbet_adini_guncelle(conversation_id: str, yeni_baslik: str, user_id: str):
     conn = psycopg2.connect(**PG_BAGLANTI)
     cur = conn.cursor()
     cur.execute(
-        "UPDATE conversations SET baslik = %s, updated_at = NOW() WHERE id = %s",
-        (yeni_baslik.strip()[:100], conversation_id),
+        "UPDATE conversations SET baslik = %s, updated_at = NOW() WHERE id = %s AND user_id = %s",
+        (yeni_baslik.strip()[:100], conversation_id, user_id),
     )
     conn.commit()
     cur.close()
     conn.close()
 
 
-def sohbet_sil(conversation_id: str):
+def sohbet_sil(conversation_id: str, user_id: str):
     conn = psycopg2.connect(**PG_BAGLANTI)
     cur = conn.cursor()
-    cur.execute("DELETE FROM conversations WHERE id = %s", (conversation_id,))
+    cur.execute("DELETE FROM conversations WHERE id = %s AND user_id = %s", (conversation_id, user_id))
     conn.commit()
     cur.close()
     conn.close()
     
-def mesaj_ve_sonrasini_sil(conversation_id: str, message_id: str):
+def mesaj_ve_sonrasini_sil(conversation_id: str, message_id: str, user_id: str):
     conn = psycopg2.connect(**PG_BAGLANTI)
     cur = conn.cursor()
     cur.execute(
-        "SELECT created_at FROM messages WHERE id = %s AND conversation_id = %s",
-        (message_id, conversation_id),
+        "SELECT m.created_at FROM messages m "
+        "JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE m.id = %s AND m.conversation_id = %s AND c.user_id = %s",
+        (message_id, conversation_id, user_id),
     )
     satir = cur.fetchone()
     if not satir:
@@ -1296,4 +1719,72 @@ def _rrf_birlestir(
         rrf_skorlari[item_id] = rrf_skorlari.get(item_id, 0.0) + 1.0 / (k + sira)
 
     return rrf_skorlari
+
+
+def brevo_eposta_gonder(alici_email: str, konu: str, html_icerik: str) -> bool:
+    """
+    Brevo REST API ile e-posta gönderir. Başarısızsa False döner ve loglar -
+    e-posta gönderimi kritik bir işlemi bloke etmemeli (örn. kayıt akışı
+    Brevo çökse bile devam edebilmeli, kullanıcı sonra "tekrar gönder"
+    diyebilir).
+    """
+    try:
+        response = requests.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={
+                "api-key": config.BREVO_API_KEY,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            json={
+                "sender": {"email": config.BREVO_GONDEREN_EPOSTA, "name": "Makale Araştırma Asistanı"},
+                "to": [{"email": alici_email}],
+                "subject": konu,
+                "htmlContent": html_icerik,
+            },
+            timeout=10,
+        )
+        print(f"[BREVO] Yanıt: status={response.status_code} body={response.text[:300]}")
+        return response.ok
+    except Exception as e:
+        print(f"[BREVO] Hata: {e}")
+        return False
+
+
+def eposta_dogrulama_tokeni_olustur(kullanici_id: str) -> str:
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO eposta_dogrulama_token (kullanici_id, son_kullanma) "
+        "VALUES (%s, NOW() + INTERVAL '24 hours') RETURNING token",
+        (kullanici_id,),
+    )
+    token = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return str(token)
+
+
+def eposta_dogrulama_tokenini_kullan(token: str) -> str | None:
+    satirlar = pgvector_sorgula(
+        "SELECT kullanici_id, son_kullanma, kullanildi FROM eposta_dogrulama_token WHERE token = %s",
+        (token,),
+    )
+    if not satirlar:
+        return None
+    kullanici_id, son_kullanma, kullanildi = satirlar[0]
+
+    from datetime import datetime as _datetime
+    if kullanildi or _datetime.now() > son_kullanma:
+        return None
+
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("UPDATE eposta_dogrulama_token SET kullanildi = TRUE WHERE token = %s", (token,))
+    cur.execute("UPDATE kullanicilar SET eposta_dogrulandi = TRUE WHERE id = %s", (kullanici_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return str(kullanici_id)
 
