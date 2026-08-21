@@ -123,7 +123,8 @@ def embed_ve_kaydet():
                source_type, doc_type, extra
         FROM workspace.default.raw_articles
         WHERE full_text IS NOT NULL
-            AND published_ts >= current_date() - INTERVAL 30 DAYS
+            AND (published_ts >= current_date() - INTERVAL 30 DAYS
+                 OR source_type = 'pubmed_api')
     """)
     makaleler = cursor.fetchall()
     cursor.close()
