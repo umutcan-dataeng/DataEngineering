@@ -1387,7 +1387,7 @@ def makaleleri_listele(
     if n:
         satirlar = satirlar[:n]
 
-    print(f"[MAKALELERİ_LİSTELE] filtre_domain={domain} filtre_source={source} n={n} sonuc_sayisi={len(sonuclar)}")
+    print(f"[MAKALELERİ_LİSTELE] filtre_domain={domain} filtre_source={source} n={n} sonuc_sayisi={len(satirlar)}")
 
     return [
         {
@@ -1788,3 +1788,43 @@ def eposta_dogrulama_tokenini_kullan(token: str) -> str | None:
     conn.close()
     return str(kullanici_id)
 
+
+def sifre_sifirlama_tokeni_olustur(kullanici_id: str) -> str:
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO sifre_sifirlama_token (kullanici_id, son_kullanma) "
+        "VALUES (%s, NOW() + INTERVAL '1 hour') RETURNING token",
+        (kullanici_id,),
+    )
+    token = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return str(token)
+
+
+def sifre_sifirlama_tokenini_dogrula(token: str) -> str | None:
+    """Sadece kontrol eder, KULLANILDI işaretlemez - şifre değiştirme
+    endpoint'i başarılı olunca ayrıca sifre_sifirlama_tokenini_kullan çağrılır."""
+    satirlar = pgvector_sorgula(
+        "SELECT kullanici_id, son_kullanma, kullanildi FROM sifre_sifirlama_token WHERE token = %s",
+        (token,),
+    )
+    if not satirlar:
+        return None
+    kullanici_id, son_kullanma, kullanildi = satirlar[0]
+
+    from datetime import datetime as _datetime
+    if kullanildi or _datetime.now() > son_kullanma:
+        return None
+    return str(kullanici_id)
+
+
+def sifre_sifirlama_tokenini_kullan(token: str):
+    conn = psycopg2.connect(**PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute("UPDATE sifre_sifirlama_token SET kullanildi = TRUE WHERE token = %s", (token,))
+    conn.commit()
+    cur.close()
+    conn.close()

@@ -1,0 +1,324 @@
+# Databricks notebook source
+# MAGIC %md
+# MAGIC ### 04_fetch_pubmed.py
+# MAGIC PubMed E-utilities (esearch + efetch) ile domains.yml'deki pubmed_api
+# MAGIC kaynaklarından metadata + abstract + MeSH terimlerini çeker. Full text
+# MAGIC BURADA YOK (05_europepmc_fulltext.py'nin işi, henüz yazılmadı) -
+# MAGIC arXiv'deki 02/03 ayrımının aynısı: bu notebook 02_fetch_arxiv.py'nin
+# MAGIC PubMed karşılığı.
+
+# COMMAND ----------
+
+dbutils.widgets.text("pubmed_api_key", "")
+PUBMED_API_KEY = dbutils.widgets.get("pubmed_api_key")
+
+# COMMAND ----------
+
+import requests
+import time
+import json
+import yaml
+import xml.etree.ElementTree as ET
+from pyspark.sql.types import StructType, StructField, StringType
+
+with open("/Volumes/workspace/default/config_domain/domains.yml", "r") as f:
+    domains_config_yaml = yaml.safe_load(f)
+
+# COMMAND ----------
+
+EUTILS_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+HEADERS = {"User-Agent": "ArticlesPipeline/1.0 (mailto:umutcan.okumus23@gmail.com)"}
+
+# Key varsa 10 istek/sn, yoksa 3 istek/sn (NCBI resmi limiti). Aradaki
+# bekleme süresini buna göre ayarlıyoruz - arXiv'deki sabit 3sn nezaket
+# kuralının PubMed karşılığı.
+BEKLEME_SANIYE = 0.11 if PUBMED_API_KEY else 0.35
+
+def _eutils_istek(endpoint: str, params: dict, max_deneme: int = 5) -> str | None:
+    """
+    esearch/efetch için ORTAK retry+backoff sarmalayıcı. arXiv'deki
+    arxiv_kategorisinden_cek()'in 429 mantığıyla aynı - kod tekrarını
+    önlemek için burada tek fonksiyonda topladık (PubMed'de iki ayrı
+    endpoint var, arXiv'de tekti).
+    """
+    if PUBMED_API_KEY:
+        params = {**params, "api_key": PUBMED_API_KEY}
+
+    for deneme in range(1, max_deneme + 1):
+        try:
+            response = requests.get(
+                f"{EUTILS_BASE}/{endpoint}", params=params,
+                headers=HEADERS, timeout=30,
+            )
+        except requests.exceptions.RequestException as e:
+            bekleme = 10 * deneme
+            print(f"  [PubMed/{endpoint}] Bağlantı hatası (deneme {deneme}/{max_deneme}): {e}")
+            time.sleep(bekleme)
+            continue
+
+        if response.status_code == 200:
+            return response.text
+        if response.status_code == 429:
+            bekleme = 10 * deneme
+            print(f"  [PubMed/{endpoint}] 429 rate limit (deneme {deneme}/{max_deneme}), {bekleme}sn bekleniyor...")
+            time.sleep(bekleme)
+        else:
+            print(f"  [PubMed/{endpoint}] Beklenmeyen HTTP {response.status_code}, atlanıyor.")
+            return None
+
+    print(f"  [PubMed/{endpoint}] {max_deneme} denemeden sonra vazgeçildi.")
+    return None
+
+# COMMAND ----------
+
+def pubmed_id_listesi_cek(sorgu: str, max_sonuc: int) -> list[str]:
+    """esearch: sorguya uyan PMID listesini döner (detay yok, sadece ID)."""
+    ham = _eutils_istek("esearch.fcgi", {
+        "db": "pubmed", "term": sorgu, "retmax": max_sonuc,
+        "sort": "pub+date", "retmode": "xml",
+    })
+    if not ham:
+        return []
+    kok = ET.fromstring(ham)
+    return [el.text for el in kok.findall(".//Id")]
+
+# COMMAND ----------
+
+def _pubdate_parse(pubdate_el) -> str | None:
+    """
+    PubDate düzensiz: <Year>/<Month>/<Day> ayrı ayrı olabilir, Month bazen
+    isim ("Jan") bazen sayı, Day çoğunlukla hiç yok. Eksikleri 01 ile
+    dolduruyoruz - arXiv'in ISO formatıyla (yyyy-MM-dd'T'HH:mm:ss'Z')
+    BİREBİR aynı çıktı üretmek için (01/02'deki try_to_timestamp coalesce'i
+    yeni bir dal EKLEMEDEN bunu da yakalasın diye).
+    """
+    if pubdate_el is None:
+        return None
+    yil_el = pubdate_el.find("Year")
+    if yil_el is None or not yil_el.text:
+        return None  # MedlineDate gibi serbest metin formatları için pes ediyoruz
+
+    ay_haritasi = {"Jan":"01","Feb":"02","Mar":"03","Apr":"04","May":"05","Jun":"06",
+                   "Jul":"07","Aug":"08","Sep":"09","Oct":"10","Nov":"11","Dec":"12"}
+    ay_el = pubdate_el.find("Month")
+    ay = ay_haritasi.get(ay_el.text, ay_el.text) if ay_el is not None and ay_el.text else "01"
+    if not ay.isdigit():
+        ay = "01"
+    gun_el = pubdate_el.find("Day")
+    gun = gun_el.text if gun_el is not None and gun_el.text else "01"
+
+    return f"{yil_el.text}-{ay.zfill(2)}-{gun.zfill(2)}T00:00:00Z"
+
+def _abstract_parse(makale_el) -> str:
+    """AbstractText birden fazla parça olabilir (Background/Methods/Results/
+    Conclusion gibi Label'lı bölümler) - hepsini birleştiriyoruz."""
+    parcalar = makale_el.findall(".//Abstract/AbstractText")
+    if not parcalar:
+        return ""
+    metinler = []
+    for p in parcalar:
+        etiket = p.get("Label")
+        metin = "".join(p.itertext()).strip()
+        metinler.append(f"{etiket}: {metin}" if etiket else metin)
+    return "\n".join(metinler)
+
+def _mesh_terimleri_parse(makale_el) -> list[str]:
+    return [d.text for d in makale_el.findall(".//MeshHeading/DescriptorName") if d.text]
+
+def _yazarlari_parse(makale_el) -> list[str]:
+    yazarlar = []
+    for a in makale_el.findall(".//AuthorList/Author"):
+        soyad = a.findtext("LastName")
+        ad = a.findtext("ForeName")
+        if soyad:
+            yazarlar.append(f"{ad} {soyad}".strip() if ad else soyad)
+    return yazarlar
+
+def _doi_parse(makale_el) -> str | None:
+    for eloc in makale_el.findall(".//ELocationID"):
+        if eloc.get("EIdType") == "doi":
+            return eloc.text
+    return None
+
+# COMMAND ----------
+
+def pubmed_detaylarini_cek(pmid_listesi: list[str]) -> list[dict]:
+    """
+    efetch: PMID listesini XML detaya çevirir. NCBI TEK istekte yüzlerce ID
+    kabul ediyor ama nezaket için 100'lük gruplara bölüyoruz (arXiv'in
+    max_sonuc sınırlamasıyla aynı temkinli yaklaşım).
+    """
+    tum_makaleler = []
+    for i in range(0, len(pmid_listesi), 100):
+        grup = pmid_listesi[i:i+100]
+        ham = _eutils_istek("efetch.fcgi", {
+            "db": "pubmed", "id": ",".join(grup), "retmode": "xml",
+        })
+        time.sleep(BEKLEME_SANIYE)
+        if not ham:
+            continue
+
+        kok = ET.fromstring(ham)
+        for makale_el in kok.findall(".//PubmedArticle"):
+            pmid = makale_el.findtext(".//PMID")
+            baslik = makale_el.findtext(".//ArticleTitle") or ""
+            dergi = makale_el.findtext(".//Journal/Title") or ""
+            pubdate_el = makale_el.find(".//Journal/JournalIssue/PubDate")
+
+            tum_makaleler.append({
+                "pmid": pmid,
+                "title": baslik.strip(),
+                "journal": dergi,
+                "published": _pubdate_parse(pubdate_el),
+                "abstract": _abstract_parse(makale_el),
+                "mesh_terms": _mesh_terimleri_parse(makale_el),
+                "authors": _yazarlari_parse(makale_el),
+                "doi": _doi_parse(makale_el),
+            })
+    return tum_makaleler
+
+# COMMAND ----------
+
+def fetch_pubmed_domain_articles(domain_config: dict) -> list[dict]:
+    """
+    01_fetch_articles.py / 02_fetch_arxiv.py ile AYNI çıktı sözleşmesi
+    (domain, source, title, link, published, summary, full_text,
+    source_type, doc_type, extra) - stg_articles hangi source_type
+    geldiğini bilmeden aynı şekilde işleyebilsin diye.
+    """
+    domain_name = domain_config["name"]
+    makaleler = []
+
+    for source in domain_config["sources"]:
+        if source.get("type") != "pubmed_api":
+            continue  # bu fonksiyon sadece pubmed_api kaynaklarını işler
+
+        sorgu = source["pubmed_sorgu"]
+        max_sonuc = source.get("max_sonuc", 50)
+
+        print(f"[PubMed] '{sorgu}' sorgusu çekiliyor (max {max_sonuc})...")
+        pmid_listesi = pubmed_id_listesi_cek(sorgu, max_sonuc)
+        print(f"[PubMed] {len(pmid_listesi)} PMID bulundu.")
+        time.sleep(BEKLEME_SANIYE)
+
+        detaylar = pubmed_detaylarini_cek(pmid_listesi)
+        print(f"[PubMed] {len(detaylar)} makale detayı çekildi.")
+
+        for d in detaylar:
+            if not d["pmid"]:
+                continue
+            makaleler.append({
+                "domain": domain_name,
+                "source": source["name"],
+                "title": d["title"],
+                "link": f"https://pubmed.ncbi.nlm.nih.gov/{d['pmid']}/",
+                "published": d["published"],
+                "summary": d["abstract"],
+                "full_text": None,  # 05_europepmc_fulltext.py'de doldurulacak
+                "source_type": "pubmed_api",
+                "doc_type": "abstract_only",
+                "extra": json.dumps({
+                    "pmid": d["pmid"],
+                    "doi": d["doi"],
+                    "journal": d["journal"],
+                    "authors": d["authors"],
+                    "mesh_terms": d["mesh_terms"],
+                }),
+            })
+
+    return makaleler
+
+# COMMAND ----------
+
+tum_pubmed_makaleleri = []
+for domain in domains_config_yaml["domains"]:
+    tum_pubmed_makaleleri.extend(fetch_pubmed_domain_articles(domain))
+
+print(f"\nToplam {len(tum_pubmed_makaleleri)} PubMed makalesi çekildi.")
+
+# COMMAND ----------
+
+schema = StructType([
+    StructField("domain", StringType(), True),
+    StructField("source", StringType(), True),
+    StructField("title", StringType(), True),
+    StructField("link", StringType(), True),
+    StructField("published", StringType(), True),
+    StructField("summary", StringType(), True),
+    StructField("full_text", StringType(), True),
+    StructField("source_type", StringType(), True),
+    StructField("doc_type", StringType(), True),
+    StructField("extra", StringType(), True),
+])
+
+if tum_pubmed_makaleleri:
+    df_pubmed = spark.createDataFrame(tum_pubmed_makaleleri, schema=schema)
+else:
+    df_pubmed = spark.createDataFrame([], schema=schema)
+    print("UYARI: Hiç PubMed makalesi çekilmedi.")
+
+# COMMAND ----------
+
+from pyspark.sql.functions import lit
+
+if spark.catalog.tableExists("workspace.default.raw_articles"):
+    mevcut_df = spark.read.table("workspace.default.raw_articles")
+
+    if "published_ts" not in df_pubmed.columns:
+        df_pubmed = df_pubmed.withColumn("published_ts", lit(None).cast("timestamp"))
+    if "summary_clean" not in df_pubmed.columns:
+        df_pubmed = df_pubmed.withColumn("summary_clean", lit(None).cast("string"))
+
+    birlesik_df = mevcut_df.unionByName(df_pubmed)
+else:
+    birlesik_df = df_pubmed
+
+temiz_df = birlesik_df.dropDuplicates(["link"])
+temiz_df.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("workspace.default.raw_articles")
+
+print(f"Tabloda toplam {temiz_df.count()} benzersiz makale var.")
+
+# COMMAND ----------
+
+# --- Tarih/özet temizliği: 01/02'deki AYNI iki formatlı coalesce ---
+# PubMed'in published'ı zaten arXiv'in ISO formatına eşlendiği için
+# (_pubdate_parse) YENİ bir format dalı eklemeye gerek yok - ikinci
+# try_to_timestamp zaten yakalıyor.
+
+spark.conf.set("spark.sql.legacy.timeParserPolicy", "LEGACY")
+
+from pyspark.sql.functions import regexp_replace, coalesce, col, expr
+
+df_clean = spark.table("workspace.default.raw_articles")
+
+df_clean = df_clean.withColumn(
+    "published_ts",
+    coalesce(
+        expr("try_to_timestamp(published, 'EEE, dd MMM yyyy HH:mm:ss Z')"),
+        expr("try_to_timestamp(published, \"yyyy-MM-dd'T'HH:mm:ss'Z'\")"),
+    )
+)
+
+df_clean = df_clean.withColumn(
+    "summary_clean",
+    regexp_replace(col("summary"), "<[^>]+>", "")
+)
+
+df_clean.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("workspace.default.raw_articles")
+
+# COMMAND ----------
+
+spark.sql("""
+    SELECT source_type, doc_type, COUNT(*) as adet,
+           COUNT(published_ts) as published_ts_dolu
+    FROM workspace.default.raw_articles
+    WHERE source_type = 'pubmed_api'
+    GROUP BY source_type, doc_type
+""").show(truncate=False)
+
+spark.sql("""
+    SELECT title, summary_clean, extra, published_ts
+    FROM workspace.default.raw_articles
+    WHERE source_type = 'pubmed_api'
+    LIMIT 3
+""").show(truncate=80)

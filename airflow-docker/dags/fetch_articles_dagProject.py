@@ -651,6 +651,14 @@ with DAG(
         databricks_conn_id="databricks_default",
         job_id=833346909439227,
     )
+    
+    fetch_pubmed = DatabricksRunNowOperator(
+        task_id="fetch_pubmed",
+        databricks_conn_id="databricks_default",
+        job_id=<DATABRICKS_JOB_ID>,  # 04_fetch_pubmed.py notebook'u Databricks'te job olarak
+                                      # oluşturulunca buraya yazılacak (01/02/03'teki gibi)
+        notebook_params={"pubmed_api_key": "{{ var.value.pubmed_api_key }}"},
+    )
 
     run_dbt_models = BashOperator(
     task_id="run_dbt_models",

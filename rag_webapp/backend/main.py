@@ -90,6 +90,12 @@ from tools import (
     brevo_eposta_gonder,
     eposta_dogrulama_tokeni_olustur,
     eposta_dogrulama_tokenini_kullan,
+    sifre_sifirlama_tokeni_olustur,
+    sifre_sifirlama_tokenini_dogrula,
+    sifre_sifirlama_tokenini_kullan,
+    kullanici_sifre_guncelle,
+    kullanicinin_tum_oturumlarini_sil,
+    pgvector_sorgula,
 )
 
 DOGRULA_KOMUTU = "doğrula"
@@ -293,6 +299,14 @@ class KayitIstegi(BaseModel):
     soyad: str
     dogum_tarihi: str  # 'YYYY-MM-DD' formatında, frontend'in <input type="date"> çıktısı zaten bu formatta
     ulke: str
+
+class SifreSifirlamaIstegiModeli(BaseModel):
+    email: str
+
+
+class SifreSifirlamaOnayIstegi(BaseModel):
+    token: str
+    yeni_sifre: str
 
 
 class GirisIstegi(BaseModel):
@@ -503,6 +517,63 @@ def kullanici_dogrula(kullanici_token: str = Cookie(None)) -> dict:
     if not oturum:
         raise HTTPException(status_code=401, detail="Oturum süresi doldu, tekrar giriş yapın.")
     return oturum
+
+@app.post("/sifre-sifirlama-iste")
+def sifre_sifirlama_iste(istek: SifreSifirlamaIstegiModeli, request: Request):
+    ip = _istemci_ip(request)
+    if giris_denemesi_asiri_mi(ip, "sifre-sifirlama"):
+        raise HTTPException(status_code=429, detail="Çok fazla deneme yapıldı, lütfen daha sonra tekrar deneyin.")
+
+    email = istek.email.strip().lower()
+    kullanici = kullanici_email_ile_getir(email)
+
+    # ÖNEMLİ: kullanıcı yoksa ya da sadece Google ile kayıtlıysa (şifresi yok)
+    # bile AYNI başarı mesajını döndürüyoruz - enumeration koruması (giriş
+    # endpoint'iyle aynı prensip, burada daha da kritik çünkü "bu e-posta
+    # kayıtlı mı" bilgisi sızabilir).
+    if kullanici and kullanici["sifre_hash"]:
+        reset_token = sifre_sifirlama_tokeni_olustur(kullanici["id"])
+        sifirlama_linki = f"{config.FRONTEND_BASE_URL}?sifre_sifirla={reset_token}"
+        brevo_eposta_gonder(
+            kullanici["email"],
+            "Şifre sıfırlama",
+            f"""
+            <p>Merhaba,</p>
+            <p>Şifreni sıfırlamak için <a href="{sifirlama_linki}">buraya tıkla</a>.</p>
+            <p>Bu link 1 saat geçerlidir. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.</p>
+            """,
+        )
+
+    giris_denemesi_logla(ip, "sifre-sifirlama", True)
+    return {"basarili": True, "mesaj": "Eğer bu e-posta kayıtlıysa, sıfırlama linki gönderildi."}
+
+
+@app.get("/sifre-sifirlama-dogrula")
+def sifre_sifirlama_dogrula_endpoint(token: str):
+    kullanici_id = sifre_sifirlama_tokenini_dogrula(token)
+    return {"gecerli": kullanici_id is not None}
+
+
+@app.post("/sifre-sifirlama-onayla")
+def sifre_sifirlama_onayla(istek: SifreSifirlamaOnayIstegi):
+    kullanici_id = sifre_sifirlama_tokenini_dogrula(istek.token)
+    if not kullanici_id:
+        raise HTTPException(status_code=400, detail="Link geçersiz ya da süresi dolmuş.")
+    if len(istek.yeni_sifre) < 8:
+        raise HTTPException(status_code=400, detail="Şifre en az 8 karakter olmalı.")
+
+    # Yeni şifre eskisiyle aynı olamaz - kullanıcı_id ile mevcut hash'i çekip
+    # karşılaştırıyoruz (email üzerinden değil, id daha kesin).
+    satirlar = pgvector_sorgula("SELECT sifre_hash FROM kullanicilar WHERE id = %s", (kullanici_id,))
+    mevcut_hash = satirlar[0][0] if satirlar else None
+    if mevcut_hash and sifre_dogrula(istek.yeni_sifre, mevcut_hash):
+        raise HTTPException(status_code=400, detail="Yeni şifre eskisiyle aynı olamaz.")
+
+    yeni_hash = sifre_hashle(istek.yeni_sifre)
+    kullanici_sifre_guncelle(kullanici_id, yeni_hash)
+    sifre_sifirlama_tokenini_kullan(istek.token)
+    kullanicinin_tum_oturumlarini_sil(kullanici_id)
+    return {"basarili": True}
 
 
 @app.get("/eposta-dogrula")

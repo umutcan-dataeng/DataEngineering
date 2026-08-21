@@ -60,6 +60,13 @@ class Source(BaseModel):
                      "kuralı gereği makul tutulmalı, varsayılan 50).",
     )
 
+    # --- pubmed_api'ye özel (Faz E1) ---
+    pubmed_sorgu: Optional[str] = Field(
+        default=None,
+        description="pubmed_api için ZORUNLU: PubMed esearch sorgu string'i (MeSH Major Topic "
+                     "önerilir), örn. '\"Neurosurgery\"[Majr]'.",
+    )
+
     @model_validator(mode="after")
     def kaynak_turune_gore_zorunlu_alanlar(self) -> "Source":
         """
@@ -74,6 +81,11 @@ class Source(BaseModel):
         if self.type == KaynakTuru.ARXIV_API and not self.arxiv_category:
             raise ValueError(
                 f"Kaynak '{self.name}': type=arxiv_api iken arxiv_category zorunludur (örn. 'cs.SE')."
+            )
+        if self.type == KaynakTuru.PUBMED_API and not self.pubmed_sorgu:
+            raise ValueError(
+                f"Kaynak '{self.name}': type=pubmed_api iken pubmed_sorgu zorunludur "
+                f"(örn. '\"Neurosurgery\"[Majr]')."
             )
         return self
 

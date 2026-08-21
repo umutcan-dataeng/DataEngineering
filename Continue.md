@@ -12,6 +12,28 @@ Serving HTTP on :: port 5500 (http://[::]:5500/) ...
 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 Client Secret
 989194853860-rhcc16uijd6jurtjdl5f69aaot541ft6.apps.googleusercontent.com Client ID
 
+f9731d3a7d21642d8733404e5fa3c4691007 PUBMED API
+
+
+Mobil girişi yapılacak eposta vb cart curt
+mobil app
+html kodunu object oriented yapma
+database'i sor(nerde kodda mı databrickste mi vb kullanıcı vb )
+Domainler genel alan-alt alanlar mıydı?
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 Gerçek kalan işler

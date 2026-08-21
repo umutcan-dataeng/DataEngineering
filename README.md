@@ -2,7 +2,9 @@
 
 Makale toplama → dönüştürme → embedding → RAG (soru-cevap) uçtan uca veri mühendisliği projesi.
 
-İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş **golden set**'lerle ölçülür; retrieval eşiği, **hibrit arama** (dense + BM25/RRF) ve **cross-encoder reranking** domain bazında kalibre edilir. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı bir admin panelinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
+İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş **golden set**'lerle ölçülür; retrieval eşiği, **hibrit arama** (dense + BM25/RRF) ve **cross-encoder reranking** domain bazında kalibre edilir. Uygulama **çok kullanıcılıdır**: e-posta+şifre ya da Google ile giriş yapılır, oturum httpOnly cookie ile taşınır, her kullanıcı yalnızca kendi sohbetlerini görür ve kendi günlük soru kotasına sahiptir. Kullanıcı arayüzden bir **domain** seçebilir; seçim retrieval'a kod seviyesinde zorlanır, seçilmezse agent domain'i kendisi seçer. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı ayarlar panelinin admin sekmelerinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
+
+**Faz durumu:** A (ölçüm altyapısı) · B (kaynak sözleşmesi + ikinci domain) · C (retrieval kalitesi: hibrit arama, reranking, sorgu ayrıştırma) · D (çok-domain UX + kullanıcı hesapları) **tamamlandı**. Sırada Faz E var.
 
 ---
 
@@ -24,7 +26,7 @@ Airflow (docker-compose, CeleryExecutor)
      daily_article_counts → Excel → Gmail (haftalık + tüm zamanlar toplamı)
 
 Databricks Volume: /Volumes/workspace/default/config_domain/domains.yml
-   ▲ admin paneli "Domains" sekmesinden düzenlenir (Files API) ─── rag-backend
+   ▲ ayarlar panelinin "Domains" sekmesinden düzenlenir (admin, Files API) ─── rag-backend
    ▲ hem ingestion notebook'ları hem backend (domain eşikleri) bu tek dosyayı okur
 
 daily_article_counts ──► Power BI (article_pipeline_dashboard.pbix)
@@ -35,12 +37,26 @@ pgvector (articles_vectordb) ──► rag_webapp
    │       ↳ C1 hybrid search: dense (pgvector) + BM25 (tsvector) → RRF (k=60)
    │       ↳ C2 reranking: bge-reranker-v2-m3 (cross-encoder, CPU, imaja gömülü)
    ├─ conversations / messages  # kalıcı sohbet geçmişi, kaynaklar, araçlar, geri bildirim
+   │    └─ conversations.user_id → kullanicilar(id)   # D3: sohbetler kullanıcıya ait
    ├─ genel_cache               # özet cache'i
-   ├─ gunluk_kullanim           # webapp'in günlük istek + token sayacı
+   ├─ gunluk_kullanim           # webapp'in GLOBAL günlük istek + token sayacı
    ├─ gemini_kota_kullanim      # embed DAG'ının günlük RPD sayacı (Pasifik günü)
    ├─ istek_loglari             # anlık RPM hesabı
-   ├─ admin_giris_loglari       # admin giriş geçmişi (cihaz/konum)
-   └─ sistem_ayarlari           # isim, tema
+   ├─ sistem_ayarlari           # isim, tema (eski admin akışının kalıntısı)
+   ├─ admin_giris_loglari       # eski Bearer admin akışının giriş geçmişi (ölü)
+   │
+   └─ D3 — kullanıcı hesapları
+        ├─ kullanicilar               # e-posta, bcrypt hash, google_sub, is_admin, aktif, profil
+        ├─ kullanici_oturumlari       # oturum token'ları (RAM değil DB — restart'ta düşmesin)
+        ├─ eposta_dogrulama_token     # 24 saatlik doğrulama linki
+        ├─ sifre_sifirlama_token      # 1 saatlik sıfırlama linki
+        ├─ kullanici_gunluk_kullanim  # KULLANICI BAŞINA günlük soru kotası
+        ├─ giris_deneme_loglari       # IP bazlı giriş/kayıt rate limiting
+        └─ kullanici_giris_gecmisi    # kullanıcının kendi giriş takibi (IP/cihaz)
+
+Dış servisler (rag-backend → dışarı)
+   ├─ Google OAuth 2.0   # "Google ile devam et" (openid email profile)
+   └─ Brevo REST API     # e-posta doğrulama + şifre sıfırlama linkleri
 ```
 
 **Veri sözleşmesi:** `raw_articles` her kaydı `source_type` (`rss_scrape` / `arxiv_api` / `pubmed_api`) ve `doc_type` (`news` / `abstract_only` / `full_paper`) ile etiketler; kaynağa özel alanlar (örn. arXiv `pdf_url`, yazarlar) JSON olarak `extra` sütununda taşınır. Bu iki alan, aşağıdaki her katmanda dallanma noktasıdır — dbt testleri, chunking politikası ve embed gruplama stratejisi bunlara bakar.
@@ -96,11 +112,17 @@ ArticlesPipeline/
 │   │   ├── Dockerfile        # CPU-only torch + build-time reranker indirmesi (HF_HOME)
 │   │   ├── pytest.ini
 │   │   ├── .env.example
-│   │   └── tests/            # pytest (79 test)
-│   └── frontend/index.html   # tek dosyalık sohbet arayüzü + admin paneli
+│   │   └── tests/            # pytest (79 test toplanıyor — D3 sonrası güncellenmedi, aşağıya bak)
+│   ├── frontend/index.html   # tek dosyalık arayüz: auth ekranı + sohbet + ayarlar paneli
+│   └── OLU_KOD_ENVANTERI.md  # D3 sonrası ölü kod taraması (analiz; kod değiştirilmedi)
 │
 ├── setup.sh / setup.ps1      # .env kopyalama + FERNET_KEY üretimi + compose up
-└── article_pipeline_dashboard.pbix
+├── article_pipeline_dashboard.pbix
+│
+└── (not defteri / analiz dosyaları — kod değil)
+    ├── Continue.md               # oturumlar arası "nerede kaldım" el notu (karar ve sıra)
+    ├── BULGULAR.md               # kod okuma sırasında çıkan bulgular / teknik borç listesi
+    └── KONFIGURASYON-ANALIZI.md  # sistemin config-driven'lık seviyesinin kod referanslı analizi
 ```
 
 ---
@@ -171,9 +193,9 @@ Testler pipeline'da ayrı bir task olarak çalışır; başarısız olursa embed
 
 | Tool | İş |
 |---|---|
-| `makale_ara` | Konu bazlı arama. Domain'e göre **dense-only** ya da **hibrit (dense + BM25/RRF)** çalışır (C1), ardından yine domain'e göre opsiyonel **cross-encoder rerank** uygulanır (C2); her yolda da 20 aday çekilir, eşikten geçen ilk **8**'i döner. Skor eşiği **domain'e göre** okunur (`domains.yml` → `esik`, tanımsızsa 0.5). `domain` (`EQ`) / `source` (`CONTAINS`) filtreleri LlamaIndex `MetadataFilters` (`AND`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez |
-| `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri |
-| `makale_sayisi` | Kriterlere uyan makale sayısı (tarih, domain, source, konu) |
+| `makale_ara` | Konu bazlı arama. Domain'e göre **dense-only** ya da **hibrit (dense + BM25/RRF)** çalışır (C1), ardından yine domain'e göre opsiyonel **cross-encoder rerank** uygulanır (C2); her yolda da 20 aday çekilir, eşikten geçen ilk **8**'i döner. Skor eşiği **domain'e göre** okunur (`domains.yml` → `esik`, tanımsızsa 0.5). `domain` / `source` filtreleri LlamaIndex `MetadataFilters` (`AND`, ikisi de `EQ`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez. (`source` önce `CONTAINS` kullanıyordu; `metadata_` sütunu `json` — `jsonb` değil — olduğu için bu operatör sessizce sıfır sonuç üretiyordu, `EQ`'ya çevrildi.) Kullanıcı arayüzde bir domain seçtiyse o domain agent'ın verdiği parametrenin üstüne yazılır (D1) |
+| `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri (domain seçiliyse yine zorlanır). `n` ve tarih aralığının hiçbiri verilmezse `n=20`'ye zorlanır — belirsiz bir soruda tüm korpusun LLM'e yığılmasını engelleyen güvenlik sınırı |
+| `makale_sayisi` | Kriterlere uyan makale sayısı (tarih, domain, source, konu; domain seçiliyse yine zorlanır) |
 | `makaleleri_ozetle` | Hiyerarşik özet (chunk → makale); ≤20 makalede tam güç, üstünde hafif mod; sonuçlar `genel_cache`'te saklanır |
 | `oncul_kaynagi_ozetle` | Sohbette **en son gösterilen** kaynak listesinden pozisyon numarasıyla özetleme ("ilkini özetle" → `konumlar=[1]`) |
 
@@ -181,42 +203,67 @@ Cevapla birlikte hangi tool'ların çalıştığı da (`kullanilan_toollar`) dö
 
 **Endpoint'ler**
 
+Yetki sütunu: **—** açık · **🍪** `kullanici_token` cookie'si gerekir (`Depends(kullanici_dogrula)`) · **🛡** ayrıca `is_admin` gerekir (`Depends(admin_kullanici_dogrula)`).
+
+*Kimlik doğrulama ve hesap (Faz D3)*
+
+| Endpoint | Yetki | İş |
+|---|---|---|
+| `POST /kayit` | — | `{email, sifre, ad, soyad, dogum_tarihi, ulke}` → hesap açar (bcrypt), doğrulama e-postası gönderir, oturum cookie'si set eder. Şifre ≥8 karakter; e-posta kayıtlıysa 409, IP rate limit'inde 429 |
+| `POST /giris` | — | E-posta + şifre ile giriş, cookie set eder. Hatada tek tip 401 (enumeration koruması), askıya alınmış hesapta 403 |
+| `POST /cikis` | — | Oturum satırını siler, cookie'yi düşürür |
+| `GET /google-giris` | — | Google OAuth ekranına yönlendirir (`state` ile CSRF koruması) |
+| `GET /google-callback` | — | Code→token→profil; hesabı bulur / oluşturur / aynı e-postalı hesapla **birleştirir**, cookie set edip arayüze döner |
+| `GET /eposta-dogrula?token=` | — | Doğrulama linkinin hedefi; arayüze `?dogrulama_basarili=1` ile döner |
+| `POST /eposta-dogrulama-gonder` | 🍪 | Doğrulama e-postasını yeniden gönderir |
+| `POST /sifre-sifirlama-iste` | — | Sıfırlama linki gönderir; e-posta kayıtlı olmasa da **aynı** başarı yanıtı döner |
+| `GET /sifre-sifirlama-dogrula?token=` | — | Token hâlâ geçerli mi (`{gecerli: bool}`) |
+| `POST /sifre-sifirlama-onayla` | — | `{token, yeni_sifre}` → şifreyi günceller, token'ı harcar, kullanıcının **tüm oturumlarını** siler |
+| `GET /ben` · `PUT /ben` | 🍪 | Profil bilgisi (e-posta, ad, soyad, `eposta_dogrulandi`, `is_admin`) / ad-soyad güncelleme |
+| `GET /hesabim/giris-gecmisi` | 🍪 | Kullanıcının son 10 girişi (zaman, IP, cihaz) |
+| `GET /hesabim/kullanim` | 🍪 | Kullanıcının kendi günlük kotası + son 30 gün |
+
 *Sohbet ve soru-cevap*
 
-| Endpoint | İş |
-|---|---|
-| `POST /sor` | `{soru, gecmis, conversation_id?, kullanici_talimati?}` → `{cevap, kaynaklar, kullanilan_toollar}`. `doğrula` komutunu da bu endpoint karşılar |
-| `POST /sor-stream` | Aynı girdi, SSE ile stream: `user_mesaj_id` → `tool_start` / `tool_end` → `token` → `final` (cevap, kaynaklar, araçlar, token kullanımı, `mesaj_id`). Arayüzün normal akışta kullandığı endpoint budur |
-| `POST /sohbet` | Yeni sohbet açar, `conversation_id` döner |
-| `GET /sohbetler` | Sohbet listesi (başlık verilmemişse ilk kullanıcı mesajının ilk 50 karakteri) |
-| `GET /sohbet/{id}` | Bir sohbetin mesajları (kaynaklar, araçlar, geri bildirim dahil) |
-| `PUT /sohbet/{id}/baslik` | Sohbetin adını değiştirir (maks. 100 karakter) |
-| `DELETE /sohbet/{id}` | Sohbeti ve mesajlarını siler (`ON DELETE CASCADE`) |
-| `DELETE /sohbet/{id}/mesaj/{message_id}/sonrasi` | Verilen mesajı ve sonrasını siler — mesaj düzenleyip yeniden gönderme akışının temeli |
-| `PUT /mesaj/{message_id}/geri-bildirim` | `{tip: "begeni"\|"begenmeme", yorum?}` — geçersiz tipte 400 döner |
-| `GET /kullanim-limiti` | Günlük kota: `{kullanilan, limit, kalan, sifirlanma_zamani}` |
-| `GET /health` | Healthcheck (`{"status": "ok"}`) |
+| Endpoint | Yetki | İş |
+|---|---|---|
+| `POST /sor` | 🍪 | `{soru, gecmis, conversation_id?, kullanici_talimati?, aktif_domain?}` → `{cevap, kaynaklar, kullanilan_toollar}`. `doğrula` komutunu da bu endpoint karşılar. E-posta doğrulanmamışsa 403, günlük kota dolmuşsa 429, yabancı sohbette 403 |
+| `POST /sor-stream` | 🍪 | Aynı girdi, SSE ile stream: `user_mesaj_id` → `tool_start` / `tool_end` → `token` → `final` (cevap, kaynaklar, araçlar, token kullanımı, `mesaj_id`). Arayüzün normal akışta kullandığı endpoint budur |
+| `POST /sohbet` | 🍪 | Yeni sohbet açar (`user_id` ile), `conversation_id` döner |
+| `GET /sohbetler` | 🍪 | **Yalnızca kendi** sohbetleri (başlık verilmemişse ilk kullanıcı mesajının ilk 50 karakteri) |
+| `GET /sohbet/{id}` | 🍪 | Bir sohbetin mesajları (kaynaklar, araçlar, geri bildirim dahil) — sahiplik doğrulanır |
+| `PUT /sohbet/{id}/baslik` | 🍪 | Sohbetin adını değiştirir (maks. 100 karakter) |
+| `DELETE /sohbet/{id}` | 🍪 | Sohbeti ve mesajlarını siler (`ON DELETE CASCADE`) |
+| `DELETE /sohbet/{id}/mesaj/{message_id}/sonrasi` | 🍪 | Verilen mesajı ve sonrasını siler — mesaj düzenleyip yeniden gönderme akışının temeli |
+| `PUT /mesaj/{message_id}/geri-bildirim` | — | `{tip: "begeni"\|"begenmeme", yorum?}` — geçersiz tipte 400 döner |
+| `GET /domainler` | — | Domain seçicinin listesi: `[{name, display_name}]` (kalibrasyon alanları sızdırılmaz) |
+| `GET /kullanim-limiti` | — | **Global** günlük kota: `{kullanilan, limit, kalan, sifirlanma_zamani}` |
+| `GET /health` | — | Healthcheck (`{"status": "ok"}`) |
 
-*Admin (bearer token gerekir, `POST /admin/giris` hariç)*
+*Admin*
 
-| Endpoint | İş |
-|---|---|
-| `POST /admin/giris` | `ADMIN_PASSWORD` ile token üretir (24 saat geçerli), girişi cihaz/konum ile loglar |
-| `POST /admin/cikis` | Token'ı geçersiz kılar |
-| `GET /admin/panel` | Token doğrulama probu |
-| `GET /admin/ayarlar` · `PUT /admin/ayarlar` | `isim` ve `tema` sistem ayarları |
-| `GET /admin/girisler` | Son 5 admin girişi (zaman, cihaz, konum) |
-| `GET /admin/kullanim-detay` | Kota + son 30 gün istek/token + anlık RPM (son 60 saniye) |
-| `GET /admin/istatistikler` | Kota + son 7 gün + cache özeti |
-| `GET /admin/cache-listesi` | Son 20 cache kaydı + cache istatistiği |
-| `POST /admin/cache/sil` | Tek bir cache anahtarını siler |
-| `POST /admin/cache/tumunu-sil` | `genel_cache` tablosunu boşaltır |
-| `GET /admin/domains-config` · `PUT /admin/domains-config` | Databricks Volume'deki `domains.yml`'i okur/yazar; yazmadan önce YAML doğrulanır (geçersizse 400, Databricks hatasında 502) |
-| `GET /admin/geri-bildirimler` | Son 50 geri bildirim + beğenmeme uyarısı + araç bazlı beğenmeme oranı |
+| Endpoint | Yetki | İş |
+|---|---|---|
+| `GET /admin/kullanicilar` | 🛡 | Tüm hesaplar (e-posta, ad, kayıt tarihi, doğrulama/aktiflik/admin durumu) |
+| `PUT /admin/kullanicilar/{id}/aktiflik` | 🛡 | Hesabı askıya alır / geri açar; kendi hesabını banlamaya 400 |
+| `GET /admin/kullanim-detay` | 🛡 | Kota + son 30 gün istek/token + anlık RPM (son 60 saniye) |
+| `GET /admin/cache-listesi` | 🛡 | Son 20 cache kaydı + cache istatistiği |
+| `POST /admin/cache/sil` · `POST /admin/cache/tumunu-sil` | 🛡 | Tek anahtar / tüm `genel_cache` silme |
+| `GET /admin/domains-config` · `PUT /admin/domains-config` | 🛡 | Databricks Volume'deki `domains.yml`'i okur/yazar; yazmadan önce YAML + pydantic şeması doğrulanır (geçersizse 400, Databricks hatasında 502) |
+| `GET /admin/geri-bildirimler` | 🛡 | Son 50 geri bildirim + beğenmeme uyarısı + araç bazlı beğenmeme oranı |
+
+> **Ölü kalan eski admin akışı.** `POST /admin/giris`, `POST /admin/cikis`, `GET /admin/panel`, `GET /admin/ayarlar`, `PUT /admin/ayarlar`, `GET /admin/girisler`, `GET /admin/istatistikler` hâlâ kodda duruyor ve eski `ADMIN_PASSWORD` + Bearer token akışını (`admin_dogrula`) kullanıyor. D3'te yerlerini cookie + `is_admin` akışı aldı; **arayüzde hiçbir çağıranları kalmadı**. Satır satır kanıt ve silme sırası: `rag_webapp/OLU_KOD_ENVANTERI.md`.
 
 **Kalıcılık:** `conversation_id` verilirse her soru ve cevap (kaynaklar ve kullanılan araçlarla birlikte) `messages` tablosuna yazılır; sohbet yeniden açıldığında geçmiş, kaynak linkleri, araç rozetleri ve verilmiş geri bildirim geri yüklenir. Asistan cevabındaki kaynak listesi ayrıca `conversations.son_kaynaklar`'a yazılır — `oncul_kaynagi_ozetle` bunu kullanır.
 
-**Kullanım limiti:** Her stream isteği sonunda `TokenCountingHandler` ile LLM çağrı sayısı ve toplam token `gunluk_kullanim` tablosuna eklenir. Kota günü, Gemini RPD'si gibi Pasifik saatine göre hesaplanır (`GEMINI_GUNLUK_LIMIT = 500`); sol panelde kalan kota bir progress bar ile gösterilir.
+**Kullanım limiti — iki ayrı sayaç:**
+
+| Sayaç | Tablo | Sınır | Ne için |
+|---|---|---|---|
+| **Global** | `gunluk_kullanim` | `GEMINI_GUNLUK_LIMIT` (varsayılan 500) | Gemini RPD'sini korur. Her stream isteği sonunda `TokenCountingHandler` ile LLM çağrı sayısı ve toplam token yazılır. Kota günü, Gemini RPD'si gibi **Pasifik saatine** göre hesaplanır |
+| **Kullanıcı başına** (D3) | `kullanici_gunluk_kullanim` | `KULLANICI_GUNLUK_SORU_LIMITI` (varsayılan 50) | Tek bir kullanıcının ortak kotayı tüketmesini engeller; aşılırsa 429 |
+
+Sol paneldeki progress bar global kotayı, ayarlar panelinin **Usage** sekmesi kullanıcının kendi kotasını ve son 30 gününü gösterir.
 
 **Geri bildirim:** Her asistan cevabında 👍 / 👎 butonları vardır. 👎 seçilince isteğe bağlı bir yorum modalı açılır (atlanabilir). Admin panelinde son 24 saatteki beğenmeme sayısı eşiği (3) aşarsa uyarı çıkar; ayrıca hangi aracın hangi oranda beğenilmediği tablo halinde listelenir.
 
@@ -229,13 +276,21 @@ Cevapla birlikte hangi tool'ların çalıştığı da (`kullanilan_toollar`) dö
 Bir soru cevaba dönüşene kadar geçtiği yol, Faz C'den sonra şu katmanlı yapıda:
 
 ```
-kullanıcı sorusu
+kullanıcı sorusu (+ arayüzdeki domain seçimi)
+   │
+   ├─ (D1) kullanıcı domain SEÇTİ mi?
+   │        evet →  aktif_domaini_ayarla(domain)   # contextvar, request-scoped
+   │        hayır →  (D2) domains.yml'den üretilen domain listesi sistem
+   │                 prompt'una enjekte edilir, domain'i agent seçer
    │
    ├─ (C4) çok-konulu / karşılaştırmalı soru mu?  ── evet ──┐
    │        agent makale_ara'yı HER KONU İÇİN AYRI çağırır  │  (her konu için
    │                                                        │   aşağıdaki hat
    ▼ hayır (tek konu)                                       │   bir kez işler)
 makale_ara(sorgu, domain?, source?)  ◄────────────────────── ┘
+   │
+   ├─ (D1) contextvar'daki domain, agent'ın verdiği domain parametresinin
+   │        ÜSTÜNE yazılır — filtre agent'a bırakılmaz, kodda zorlanır
    │
    ├─ domains.yml → hibrit_kullan ?
    │     false / domain=None →  dense (pgvector cosine, 20 aday)
@@ -251,7 +306,7 @@ makale_ara(sorgu, domain?, source?)  ◄─────────────�
 top_k = 8 sonuç  →  agent  →  LLM sentezi (grounding kuralları altında)
 ```
 
-İki karar noktası da (`hibrit_kullan`, `rerank_kullan`) **domain başına** `domains.yml`'den okunur ve `domain` verilmemişse (agent filtre seçmediyse) ikisi de **kapalı**/güvenli varsayılana düşer. Aynı sıra `golden_eval/retriever_runner.py`'de birebir taklit edilir.
+İki karar noktası da (`hibrit_kullan`, `rerank_kullan`) **domain başına** `domains.yml`'den okunur ve `domain` verilmemişse ikisi de **kapalı**/güvenli varsayılana düşer. Faz D'nin pratik etkisi burada görünür: D1/D2'den önce `domain` çoğu çağrıda boş kalıyor ve bu iki katman fiilen hiç devreye girmiyordu; artık ya kullanıcı seçiyor ya da agent enjekte edilen listeden seçiyor. Aynı sıra `golden_eval/retriever_runner.py`'de birebir taklit edilir.
 
 #### Hibrit arama — BM25/tsvector + RRF (Faz C1)
 
@@ -332,7 +387,65 @@ Karşılaştırmalı sorularda ("X ile Y'yi karşılaştır") tek bir birleşik 
 [MAKALE_ARA] sorgu='CAPRI system'   | filtre_domain=None | hibrit=False rerank=False | dense=20 ... geçen=8
 ```
 
-— ve cevap iki sistemi birbirine karıştırmadan, ayrı ayrı anlattı. Aynı log'daki `filtre_domain=None` ayrıca bilinen bir boşluğu gösteriyor: agent kendiliğinden bir domain seçmediği için bu çağrılar hibrit/rerank'tan **yararlanamadan** dense-only yola düşüyor. Domain'in isteğe iliştirilmesi Faz D1'in (domain seçici) konusu.
+— ve cevap iki sistemi birbirine karıştırmadan, ayrı ayrı anlattı. Aynı log'daki `filtre_domain=None` ayrıca bilinen bir boşluğu gösteriyordu: agent kendiliğinden bir domain seçmediği için bu çağrılar hibrit/rerank'tan **yararlanamadan** dense-only yola düşüyordu. Bu boşluk **Faz D1/D2'de kapatıldı** (aşağıda): domain artık ya kullanıcıdan gelip kod seviyesinde zorlanıyor, ya da agent'a runtime'da enjekte edilen domain listesiyle seçtiriliyor.
+
+#### Faz D — çok-domain UX ve kullanıcı hesapları
+
+Faz C retrieval'ı iyileştirdi ama kazançlar yalnızca `domain` verildiğinde devreye giriyordu; C4'ün canlı test log'unda `filtre_domain=None` görülmüştü — agent kendiliğinden domain seçmiyordu. Faz D önce bu boşluğu kapattı (D1/D2), sonra uygulamayı tek-global-havuzdan çok kullanıcılı hâle getirdi (D3).
+
+##### D1 — Domain seçici (kullanıcı seçer, kod zorlar)
+
+Arayüzde başlığın yanında bir `<select>` var: **Tüm Alanlar** (varsayılan) + `domains.yml`'deki her domain'in `display_name`'i. Seçim `localStorage`'da (`seciliDomain`) saklanır ve her `/sor` / `/sor-stream` isteğine `aktif_domain` alanıyla gönderilir.
+
+Backend tarafında bu değer `tools.py` → `aktif_domaini_ayarla()` ile bir **`contextvars.ContextVar`**'a (`_aktif_domain`) yazılır — `_aktif_conversation_id` ile birebir aynı desen, yani istek başına izole, eşzamanlı kullanıcılar birbirinin seçimini görmez.
+
+Kritik ayrıntı: bu bir **ipucu değil, zorlamadır**. `makale_ara` / `makaleleri_listele` / `makale_sayisi` context'teki domain'i, agent'ın kendi ürettiği `domain` parametresinin **üstüne yazar**:
+
+```python
+_zorlanan_domain = _aktif_domain.get()
+if _zorlanan_domain:
+    domain = _zorlanan_domain
+```
+
+Gerekçe: filtreleme kararı sistem prompt'una / LLM'in iyi niyetine bırakılırsa garanti edilemez. Kullanıcı "Mühendislik" seçtiyse sonuçların o domain'den gelmesi bir kod invariantıdır. "Tüm Alanlar" seçiliyken (`None`) hiçbir zorlama yapılmaz, D2 devreye girer.
+
+Domain listesini arayüze veren endpoint `GET /domainler`'dir ve yalnızca `name` + `display_name` döner — `esik`, `hibrit_kullan`, `rerank_kullan` gibi iç kalibrasyon alanları **sızdırılmaz**.
+
+##### D2 — Domain bağlamının prompt'a enjeksiyonu (agent seçer)
+
+Kullanıcı domain seçmediyse agent'ın hangi domain'lerin var olduğunu bilmesi gerekir. Eskiden tool açıklamalarında `'techcrunch_ai'` / `'arstechnica_ai'` **hardcoded** örnekleri vardı; engineering eklendikten sonra bu örnekler yanıltıcı hale gelmişti.
+
+Artık `domain_baglam_metni_uret()` (`tools.py`) domain adlarını, `display_name`'lerini ve her domain'in kaynak isimlerini bir metin bloğuna dönüştürür; `agent_olustur()` bunu `cekirdek_kurallar` sistem prompt'unun sonuna ekler. Metin, agent'a hangi domain'in ne içerdiğini söyler ve **belirsizlik halinde domain parametresini boş bırakmasını** açıkça ister (yanlış domain'e kilitlenip sonuç bulamamasın diye).
+
+İki tasarım kararı:
+
+- **Kullanıcı domain seçtiyse bu metin üretilmez** (`domain_baglam_metni_uret()` → `None`). D1'in zorlaması zaten devrede; agent'a ne söylenirse söylensin filtre değişmeyecek, prompt'u şişirmenin anlamı yok.
+- **Metin açılışta bir kez üretilip cache'lenir** (`domain_esiklerini_yukle()` içinde, `_domain_baglam_cache`). İlk hâli her soruda senkron `requests.get` ile Databricks'e gidiyordu ve async endpoint içinde event loop'u bloke ediyordu; düzeltildi. Bedeli, eşikler/bayraklarla aynı: `domains.yml` panelden değiştirilirse `docker compose restart rag-backend` gerekir.
+
+Böylece yeni bir domain eklemek için koda dokunmak gerekmez — `domains.yml` yeterli.
+
+##### D3 — Kullanıcı hesapları, oturum ve yetki
+
+Faz D3'ten önce `/sohbetler` ve `/sohbet/{id}` auth'suzdu ve tek bir global sohbet havuzu vardı. Artık:
+
+**Kimlik.** İki giriş yolu var: e-posta + şifre (**bcrypt** hash, `kullanicilar.sifre_hash`) ve **Google OAuth 2.0** (`openid email profile`). Aynı e-posta ile önce şifreyle kayıt olup sonra Google'la gelen kullanıcının hesabı **otomatik birleştirilir** — yeni kayıt açılmaz, mevcut satıra `google_sub` eklenir. OAuth akışında `state` parametresi kısa ömürlü (10 dk) bir bellek deposunda tutulur, CSRF koruması olarak doğrulanır.
+
+**Oturum.** Giriş başarılıysa `kullanici_oturumlari` tablosuna bir token yazılır ve **httpOnly cookie** (`kullanici_token`, `SameSite=Lax`, varsayılan 7 gün) olarak set edilir. Token'lar RAM'de değil **veritabanında** tutulur: bu projede `docker compose build/restart` sık yapılıyor ve RAM'deki oturumlar her seferinde düşerdi. Frontend'de `API_BASE`'e giden her `fetch`'e global bir sarmalayıcı `credentials: "include"` ekler; backend'de `CORSMiddleware` bu yüzden `allow_credentials=True` ile çalışır — **`ALLOWED_ORIGINS`'in gerçek origin'i içermesi artık zorunludur** (`*` ya da eksik origin ile cookie taşınmaz).
+
+**Yetki.** Korumalı endpoint'ler `Depends(kullanici_dogrula)` (cookie okur) ile, admin endpoint'leri `Depends(admin_kullanici_dogrula)` ile korunur. Admin artık ayrı bir şifre değil, `kullanicilar.is_admin` **bayrağıdır**; bayrak veritabanından elle verilir (aşağıdaki kurulum adımına bak). Eski `ADMIN_PASSWORD` + Bearer token akışı kodda hâlâ duruyor ama arayüzden erişilemiyor — bkz. "Bilinen açıklar".
+
+**İzolasyon.** `conversations.user_id` eklendi (D3 öncesi kayıtlar için `NULL` serbest bırakıldı, geriye dönük kırılma olmasın diye). `sohbetleri_listele` / `sohbet_mesajlarini_getir` / `sohbet_adini_guncelle` / `sohbet_sil` fonksiyonları `user_id` alır ve `/sor` · `/sor-stream` ayrıca `sohbet_sahibi_mi()` ile sahiplik kontrolü yapıp yabancı sohbete 403 döner.
+
+**E-posta doğrulama ve şifre sıfırlama.** Her ikisi de **Brevo** REST API'siyle gönderilen tek kullanımlık, süreli token linkleridir (doğrulama 24 saat, sıfırlama 1 saat). Brevo çökerse kayıt akışı bloke olmaz — `brevo_eposta_gonder` `False` döner ve kullanıcı arayüzdeki uyarı şeridinden "Tekrar Gönder" diyebilir. **E-postası doğrulanmamış kullanıcı soru soramaz** (`/sor` ve `/sor-stream` 403). Şifre sıfırlandığında kullanıcının **tüm oturumları** silinir ve yeni şifrenin eskisiyle aynı olmadığı kontrol edilir.
+
+**Kötüye kullanıma karşı.**
+
+| Önlem | Nerede | Ne yapar |
+|---|---|---|
+| IP bazlı rate limit | `giris_denemesi_asiri_mi` (`giris_deneme_loglari`) | `giris` / `kayit` / `sifre-sifirlama` için son 15 dakikada **5 başarısız** denemeye ulaşan IP'ye 429. Yalnızca başarısızlar sayılır — meşru kullanıcının birden çok cihazdan girmesi limite takılmaz |
+| Enumeration koruması | `/giris`, `/sifre-sifirlama-iste` | "e-posta yok" ile "şifre yanlış" için **aynı** mesaj ve aynı HTTP kodu; sıfırlama isteği kayıtlı olmayan adres için de başarı döner. (Kayıtta bilinçli istisna: "bu e-posta zaten kayıtlı" 409 döner — kullanıcı zaten kendi adresini deniyor) |
+| Kullanıcı başına kota | `kullanici_gunluk_kullanim` + `KULLANICI_GUNLUK_SORU_LIMITI` (varsayılan 50) | Global Gemini kotasından **ayrı**, kullanıcı başına günlük soru sayacı; aşılırsa 429 |
+| Hesap askıya alma | `kullanicilar.aktif` + `PUT /admin/kullanicilar/{id}/aktiflik` | Admin bir hesabı pasifleştirebilir; kendi hesabını banlaması engellenir |
 
 #### Backend altyapı notları
 
@@ -408,7 +521,14 @@ domains:
 
 Domain eşikleri, hibrit **ve** rerank bayrakları uygulama açılışında **bir kez** okunur (`domain_esiklerini_yukle()`, üç ayrı cache'i birlikte doldurur: `_domain_esikleri_cache` / `_domain_hibrit_cache` / `_domain_rerank_cache`) — her `makale_ara` çağrısında Databricks'e HTTP isteği atmamak için. Panelden `domains.yml` güncellenirse yeni değerlerin devreye girmesi için `docker compose restart rag-backend` gerekir.
 
-**Testler:** `rag_webapp/backend/tests/` altında 12 dosyada pytest ile **79 test** (`pytest --collect-only`, kontrol tarihi 2026-08-17) — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları, API endpoint'leri, `domains.yml` şema doğrulaması, domain eşikleri ve retrieval metrikleri kapsanır. `pytest.ini`'deki `addopts = -m "not eval"` sayesinde gerçek pgvector + Gemini gerektiren `eval` işaretli testler varsayılan koşumda atlanır.
+**Testler:** `rag_webapp/backend/tests/` altında 12 dosyada pytest ile **79 test** toplanır — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları, API endpoint'leri, `domains.yml` şema doğrulaması, domain eşikleri ve retrieval metrikleri. `pytest.ini`'deki `addopts = -m "not eval"` sayesinde gerçek pgvector + Gemini gerektiren `eval` işaretli testler varsayılan koşumda atlanır.
+
+> ⚠ **Test paketi Faz D3'e uyarlanmadı.** Son koşum (2026-08-21): **61 geçti, 8 başarısız, 10 hata**. Sebep sürprizsiz — D3 imzaları ve yetkiyi değiştirdi, testler eski hâllerine göre yazılmış:
+> - `tools.py`'deki sohbet fonksiyonları artık `user_id` alıyor; eski çağrılar `TypeError` veriyor (`test_sohbet_yonetimi.py`, `test_ozetleme.py`, `test_geri_bildirim.py`).
+> - `/sohbet*` endpoint'leri artık cookie istiyor; testler auth'suz çağırıp 200 bekliyor.
+> - `test_api_endpoints.py` hâlâ **eski Bearer akışını** test ediyor; `/admin/kullanim-detay`, `/admin/cache-listesi`, `/admin/geri-bildirimler` ise cookie + `is_admin`'e geçtiği için Bearer ile 403 dönüyor.
+>
+> Ayrıca `requirements.txt`'e D3 ile `bcrypt` eklendi; host'tan koşuyorsan sanal ortamda kurulu olması gerekir (yoksa `tools.py` import'unda `ModuleNotFoundError`). Testleri D3 auth'una taşımak Faz E'nin açık işlerinden biri.
 
 ```bash
 cd rag_webapp/backend && pytest
@@ -416,20 +536,27 @@ cd rag_webapp/backend && pytest
 
 `tests/test_metrics.py` **yalnızca host'tan** çalışır: `golden_eval` paketini import eder, `Dockerfile` ise imaja yalnızca `main.py` / `tools.py` / `config.py` / `domain_schema.py` / `tests/` kopyalar. Yani `docker compose exec rag-backend pytest` bu dosyada import hatası verir — metrik testleri host'taki sanal ortamdan koşulmalıdır.
 
-#### Admin Paneli
+#### Ayarlar Paneli (D3 sonrası)
 
-`⚙ Admin` ile şifre girildikten sonra `🛠 Admin Paneli` açılır. Sol menüde 6 sekme vardır:
+Panel artık ayrı bir "admin girişi" değil: sol panelin altındaki **profil menüsünden** `⚙ Settings` ile açılır ve sekme listesi kullanıcının yetkisine göre çizilir (`GET /ben` → `is_admin`).
+
+*Her kullanıcıya açık:*
 
 | Sekme | İçerik |
 |---|---|
-| **General** | İsim soyisim ve tema tercihi (Light / Dark / System); `sistem_ayarlari` tablosuna kaydedilir |
-| **Account** | Son 5 admin girişi — zaman, cihaz ve konum bilgisiyle |
-| **Usage** | Günlük kota durumu, son 30 günün istek/token grafiği, anlık RPM |
+| **General** | Ad / soyad (`PUT /ben`) ve tema tercihi (Light / Dark / System) |
+| **Account** | Kullanıcının kendi son 10 girişi (zaman, IP, cihaz). Admin ise ayrıca **tüm hesapların listesi**: doğrulama/aktiflik durumu ve hesap askıya alma (onay modallı) |
+| **Usage** | Kullanıcının kendi günlük kotası ve son 30 günlük kullanımı |
+
+*Yalnızca `is_admin` olan hesapta görünen sekmeler:*
+
+| Sekme | İçerik |
+|---|---|
 | **Cache** | Cache özeti (toplam kayıt, en eski/en yeni), son kayıtların listesi, tek tek veya toplu silme (onay modallı) |
 | **Domains** | Databricks Volume'deki `domains.yml`'i doğrudan düzenleme; kaydetmeden önce hem YAML sözdizimi hem `domain_schema.py` şeması (kaynak tipi, zorunlu alanlar, eşik aralığı) doğrulanır, hata mesajı panelde gösterilir |
 | **Feedback** | Son geri bildirimler (soru + cevap + yorum), beğenmeme eşiği uyarısı, araç bazlı beğenmeme oranı |
 
-Token 24 saat geçerlidir; süresi dolduğunda arayüz "oturum sona erdi" modalı gösterir.
+Sekme listesi frontend'de sadece **görünürlük** kararıdır; asıl yetki kontrolü backend'de `Depends(admin_kullanici_dogrula)` ile yapılır — admin olmayan bir kullanıcı endpoint'i doğrudan çağırsa 403 alır.
 
 #### Klavye Kısayolları
 
@@ -445,13 +572,18 @@ Token 24 saat geçerlidir; süresi dolduğunda arayüz "oturum sona erdi" modal�
 
 **Frontend (`index.html`)** — build adımı olmayan tek dosyalık arayüz (yalnızca iki CDN bağımlılığı: markdown için `marked`, sanitizasyon için `DOMPurify`):
 
-- **Sohbet yönetimi:** sol panelde sohbet listesi, "+ Yeni Sohbet", sohbet listesinde başlığa göre arama (`Ctrl + K` arama kutusuna odaklanır), sohbet adını değiştirme ve silme (onay modallı).
+- **Giriş akışı (D3):** uygulama açılırken `GET /ben` ile oturum yoklanır; oturum yoksa sidebar ve sohbet alanı gizlenip **auth ekranı** gösterilir. Ekran tek bileşende üç modda çalışır — giriş, kayıt (ad, soyad, doğum tarihi, ülke, e-posta, şifre) ve şifre sıfırlama — artı "Google ile devam et". Doğrulama/sıfırlama linklerinden dönen `?dogrulama_basarili=1`, `?sifre_sifirla=<token>`, `?google_hata=1` query parametreleri açılışta okunup ilgili ekran/mesaj gösterilir.
+- **E-posta doğrulama şeridi:** hesabı doğrulanmamış kullanıcıya sohbetin üstünde sarı bir uyarı şeridi ve "Tekrar Gönder" butonu çıkar (soru sormak backend'de zaten 403).
+- **Domain seçici (D1):** başlıkta "Tüm Alanlar" + `GET /domainler`'den gelen domain'ler; seçim `localStorage`'da saklanır ve her soruya `aktif_domain` olarak eklenir.
+- **Profil menüsü:** sol panelin altında avatar + ad; menüden `⚙ Settings` ve `↪ Log out`. (`🌐 Language` ve `❓ Get help` butonları şu an yer tutucu — bağlı bir işlevleri yok.)
+- **Sohbet yönetimi:** sol panelde sohbet listesi (yalnızca kendi sohbetleri), "+ Yeni Sohbet", sohbet listesinde başlığa göre arama (`Ctrl + K` arama kutusuna odaklanır), sohbet adını değiştirme ve silme (onay modallı).
 - **Mesajlaşma:** SSE ile token token akan cevaplar, çalışan araçların canlı rozeti, markdown render, kaynak linkleri, "✓ Doğrula" butonu, 👍/👎 geri bildirim.
 - **Mesaj düzenleme:** kullanıcı mesajındaki "✎ Düzenle" ile mesaj ve sonrası silinir, düzenlenen metin yeniden gönderilir.
 - **Erişilebilirlik:** `role` / `aria-label` / `aria-modal` işaretlemeleri, modallarda `Tab` ile odak hapsi, `Esc` ile öncelik sırasına göre kapatma, modal kapanınca odağın tetikleyen elemana dönmesi, `role="status"` canlı bölge ile ekran okuyucu duyuruları.
 - **XSS koruması:** LLM'den gelen cevap metni doğrudan `innerHTML`'e yazılmaz; `DOMPurify.sanitize(marked.parse(...))` zincirinden geçirilir. Bu hem tamamlanmış cevaplarda hem de token token akan canlı metinde uygulanır.
 - **Tema:** Light / Dark / System; `localStorage`'da tutulur ve admin ayarlarıyla senkronize edilir.
-- **Kota göstergesi:** sol panelde günlük kalan istek sayısı progress bar'ı.
+- **Kota göstergesi:** sol panelde günlük kalan istek sayısı progress bar'ı (global kota).
+- **Cookie tabanlı oturum:** `API_BASE`'e giden her `fetch` global bir sarmalayıcıdan geçer ve `credentials: "include"` alır; `Authorization` header'ı kullanılmaz.
 - Talimat metni ve tema gibi tercihler `localStorage`'da saklanır.
 
 ### Retrieval Değerlendirmesi (`golden_eval/`)
@@ -547,6 +679,8 @@ cp airflow-docker/.env.example airflow-docker/.env
 cp rag_webapp/backend/.env.example rag_webapp/backend/.env
 ```
 
+> ⚠ `rag_webapp/backend/.env.example` Faz D3'te güncellenmedi: `GOOGLE_*`, `BREVO_*`, `FRONTEND_BASE_URL`, `KULLANICI_TOKEN_SURESI_SANIYE` ve `KULLANICI_GUNLUK_SORU_LIMITI` şablonda **yok**. Aşağıdaki tablolar gerçek kaynağı — `config.py` — yansıtır; şablonu kopyaladıktan sonra eksik satırları elle ekle.
+
 `rag_webapp/backend/.env` — tamamı `config.py` tarafından okunur:
 
 *Zorunlu*
@@ -554,16 +688,27 @@ cp rag_webapp/backend/.env.example rag_webapp/backend/.env
 | Değişken | Açıklama |
 |---|---|
 | `GEMINI_API_KEY` | https://aistudio.google.com/apikey adresinden alınır. **Sadece embedding** için kullanılır (ücretli/paid tier anahtar) |
-| `ADMIN_PASSWORD` | Admin paneli giriş şifresi (tanımsızsa giriş her zaman başarısız olur) |
 | `DATABRICKS_HOST` | Workspace host'u (Domains sekmesi için) |
 | `DATABRICKS_TOKEN` | Databricks personal access token (Domains sekmesi için) |
+| `ALLOWED_ORIGINS` | Arayüzün servis edildiği origin, örn. `http://localhost:5500`. **D3'ten beri fiilen zorunlu:** oturum cookie'si `credentials: "include"` ile taşındığı için origin listede yoksa giriş çalışmaz |
+| `BREVO_API_KEY` · `BREVO_GONDEREN_EPOSTA` | E-posta doğrulama ve şifre sıfırlama linklerini gönderen Brevo hesabı. Tanımsızsa kayıt akışı çalışır ama doğrulama e-postası gitmez — ve **e-postası doğrulanmamış kullanıcı soru soramaz** |
+
+*Google ile giriş için (kullanmayacaksan boş bırakılabilir — "Google ile devam et" butonu çalışmaz, e-posta+şifre akışı etkilenmez)*
+
+| Değişken | Açıklama |
+|---|---|
+| `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client ID (Web application) |
+| `GOOGLE_REDIRECT_URI` | Backend'in callback adresi, örn. `http://localhost:8001/google-callback`. Google Console'daki "Authorized redirect URIs" ile **birebir aynı** olmalı |
+| `FRONTEND_BASE_URL` | OAuth ve e-posta linklerinin geri döneceği arayüz adresi (varsayılan `http://localhost:5500/index.html`) |
 
 *Opsiyonel — varsayılanı `config.py`'de*
 
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|
 | `GEMINI_LLM_API_KEY` | `GEMINI_API_KEY` | **Sadece agent/LLM çağrıları** için kullanılan ayrı anahtar (ücretsiz tier yeterli). Verilmezse `GEMINI_API_KEY`'e düşer — tek anahtarla da çalışır, ama o zaman cevap üretimi ücretli embedding kotasını paylaşır |
-| `ALLOWED_ORIGINS` | `file://null` | Virgülle ayrılmış CORS origin listesi; VPS'te örn. `https://articlespipeline.com` |
+| `ADMIN_PASSWORD` | — | **Eski** Bearer admin akışının şifresi. D3'ten beri admin yetkisi `kullanicilar.is_admin` bayrağından geliyor; bu değişkeni yalnızca ölü `/admin/giris` akışı ve testler okuyor |
+| `KULLANICI_TOKEN_SURESI_SANIYE` | `604800` (7 gün) | Kullanıcı oturum cookie'sinin ömrü |
+| `KULLANICI_GUNLUK_SORU_LIMITI` | `50` | Kullanıcı başına günlük soru kotası |
 | `PG_HOST` / `PG_PORT` / `PG_DB` / `PG_USER` / `PG_PASSWORD` | `pgvector` / `5432` / `articles_vectordb` / `rag_user` / `rag_password` | pgvector bağlantısı |
 | `VECTOR_TABLE_NAME` | `article_embeddings` | LlamaIndex vektör tablosu (fiziksel tablo adı `data_` ön ekiyle oluşur) |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Agent'ın LLM'i |
@@ -590,7 +735,7 @@ cd airflow-docker
 docker compose up -d
 ```
 
-Alternatif olarak repo kökündeki kurulum scripti 2. ve 3. adımı birlikte yapar — `.env` dosyalarını şablonlardan kopyalar, boşsa `FERNET_KEY` üretir, `GEMINI_API_KEY` / `ADMIN_PASSWORD` doldurulmamışsa durur, ardından `docker compose up -d` çalıştırıp `rag-backend` sağlıklı olana kadar bekler:
+Alternatif olarak repo kökündeki kurulum scripti 2. ve 3. adımı birlikte yapar — `.env` dosyalarını şablonlardan kopyalar, boşsa `FERNET_KEY` üretir, `GEMINI_API_KEY` / `ADMIN_PASSWORD` doldurulmamışsa durur, ardından `docker compose up -d` çalıştırıp `rag-backend` sağlıklı olana kadar bekler (script hâlâ `ADMIN_PASSWORD` istiyor; D3'ten sonra bu alan işlevsiz, geçmek için herhangi bir değer yazılabilir):
 
 ```bash
 ./setup.sh            # Linux / macOS
@@ -617,7 +762,25 @@ Airflow UI: http://localhost:8080 (varsayılan `airflow` / `airflow`)
 
 ### 5) Arayüzü aç
 
-`rag_webapp/frontend/index.html` dosyasını tarayıcıda aç. Arayüz backend'e `http://localhost:8001` üzerinden bağlanır; backend'in sağlığını `curl http://localhost:8001/health` ile doğrulayabilirsin.
+Arayüzü **bir HTTP sunucusu üzerinden** servis et — `index.html`'i doğrudan çift tıklayarak (`file://`) açmak D3'ten beri çalışmaz: oturum httpOnly cookie ile taşınıyor ve `file://` sayfası `Origin: null` gönderdiği için cookie kabul edilmiyor.
+
+```bash
+cd rag_webapp/frontend
+python -m http.server 5500
+# tarayıcıda: http://localhost:5500/index.html
+```
+
+`.env`'de `ALLOWED_ORIGINS=http://localhost:5500` (ve `FRONTEND_BASE_URL=http://localhost:5500/index.html`) olduğundan emin ol. Arayüz backend'e `http://localhost:8001` üzerinden bağlanır; backend'in sağlığını `curl http://localhost:8001/health` ile doğrulayabilirsin.
+
+### 6) İlk hesabı aç ve admin yetkisi ver
+
+Arayüzdeki **Kayıt ol** formundan (ya da "Google ile devam et" ile) hesabını aç. Admin yetkisi arayüzden verilemez — `kullanicilar.is_admin` bayrağı ilk kez veritabanından elle set edilir:
+
+```bash
+docker compose exec pgvector psql -U rag_user -d articles_vectordb -c "UPDATE kullanicilar SET is_admin = TRUE, eposta_dogrulandi = TRUE WHERE email = 'senin@eposta.com';"
+```
+
+Ardından çıkış yapıp tekrar gir: ayarlar panelinde **Cache / Domains / Feedback** sekmeleri ve Account sekmesindeki kullanıcı listesi görünür hale gelir. (`eposta_dogrulandi` satırı yalnızca Brevo yapılandırılmadıysa gerekli — doğrulanmamış hesap soru soramaz.)
 
 ---
 
@@ -626,13 +789,32 @@ Airflow UI: http://localhost:8080 (varsayılan `airflow` / `airflow`)
 | Dosya | İçerik | Şablon |
 |---|---|---|
 | `airflow-docker/.env` | `FERNET_KEY` vb. | `airflow-docker/.env.example` |
-| `rag_webapp/backend/.env` | `GEMINI_API_KEY`, `ADMIN_PASSWORD`, `DATABRICKS_HOST`, `DATABRICKS_TOKEN` | `rag_webapp/backend/.env.example` |
+| `rag_webapp/backend/.env` | `GEMINI_API_KEY`, `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `BREVO_API_KEY`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | `rag_webapp/backend/.env.example` (D3 değişkenleri eksik) |
 | `dbt_local_project/dbt_profile/` | Databricks host/token | — |
 
 Ayrıca `airflow-docker/logs/`, `dbt_local_project/target/`, `dbt_local_project/logs/`, `venv/`, `*.pyc`, `*.csv` ve `*.xlsx` dosyaları da git'e girmez.
 
 ---
 
+## Bilinen açıklar ve teknik borç
+
+Faz D3 hızlı ilerledi ve arkasında bilinen, kayıt altına alınmış bir borç bıraktı. Faz E'ye geçmeden önce buradan başlanmalı:
+
+| # | Açık | Nerede | Etki |
+|---|---|---|---|
+| 1 | **Eski Bearer admin akışı ölü ama duruyor** | `main.py` (`/admin/giris`, `admin_dogrula`, `/admin/panel`, `/admin/ayarlar`, `/admin/girisler`, `/admin/istatistikler`, `/admin/cikis`), `index.html` (eski `admin-overlay` + `admin-panel-buyuk-overlay` blokları), `tools.py` (`sistem_ayari_*`, `admin_giris_log*`) | Şifreyle korunan ölü bir giriş yüzeyi ayakta. Ayrıca **canlı bir hata**: ölü `admin-panel-buyuk-overlay` bloğu yeni panelle **aynı `id`'leri** taşıyor; `getElementById` DOM'daki ilkini döndürdüğü için Cache/Domains/Feedback verileri görünmez eski panele yazılıyor olabilir. Satır satır kanıt ve önerilen silme sırası: `rag_webapp/OLU_KOD_ENVANTERI.md` |
+| 2 | **Test paketi D3'e uyarlanmadı** | `tests/` | 79 testten 61'i geçiyor; 8 başarısız + 10 hata (`user_id` imzaları, cookie auth, Bearer admin testleri). Ayrıntı yukarıdaki "Testler" başlığında |
+| 3 | **E-posta doğrulama linki hardcoded** | `main.py` → `/kayit` ve `/eposta-dogrulama-gonder` | Link `http://localhost:8001/eposta-dogrula?token=...` olarak sabit yazılmış; şifre sıfırlama linki `config.FRONTEND_BASE_URL` kullanırken bu kullanmıyor. VPS'e taşınınca doğrulama linki kırılır |
+| 4 | **`.env.example` eksik** | `rag_webapp/backend/.env.example` | D3'ün `GOOGLE_*` / `BREVO_*` / `FRONTEND_BASE_URL` / kullanıcı kotası değişkenleri şablonda yok |
+| 5 | **Repoya sızmış geliştirme artıkları** | `airflow-docker/cookies.txt`, `cookies2.txt`, `admin_cookie.txt`, `kul1.txt`, `kul2.txt`, `cd`, `curl`, `docker`, `rag_webapp/frontend/python` | D3 sırasında `curl -c` ile yapılan elle testlerin çıktıları ve boş kabuk artıkları commit'lenmiş; cookie dosyalarında yerel oturum token'ları duruyor. Silinip `.gitignore`'a alınmalı |
+| 6 | **`airflow.cfg` git'te ve içinde gerçek anahtar var** | `airflow-docker/config/airflow.cfg` | `fernet_key` + `secret_key` `HEAD`'de duruyor — metadata DB'deki tüm Connection/Variable şifrelerinin anahtarı. **Rotate + untrack** gerekiyor. `Yeni Text Document.txt` de diskte açık Databricks token'ı ve Gemini anahtarı taşıyor |
+| 7 | **Agent prompt'unda var olmayan araç** | `main.py`, `makaleleri_ozetle` açıklaması | Metin LLM'i `belirli_makaleleri_ozetle` adlı bir araca yönlendiriyor; bu isimde kayıtlı `FunctionTool` yok (kastedilen `oncul_kaynagi_ozetle` görünüyor) |
+| 8 | **Airflow DAG'leri `config.py` kapsamı dışında** | `airflow-docker/dags/` | Databricks host/http_path, pgvector şifresi ve Gemini model adı hâlâ DAG içinde hardcoded; backend'deki merkezileştirme oraya uygulanmadı |
+
+Daha uzun/ham hâli: `BULGULAR.md` (bulgular) ve `Continue.md` (karar ve sıra notu).
+
+---
+
 ## Teknoloji Yığını
 
-Apache Airflow 3.3 · Databricks (Jobs + SQL Warehouse + Volumes/Files API) · dbt-databricks · PostgreSQL + pgvector + full-text search (`tsvector`/GIN, BM25 + RRF hibrit) · LlamaIndex · Google Gemini · sentence-transformers (CPU torch, `bge-reranker-v2-m3` cross-encoder) · FastAPI (SSE streaming) · pydantic · feedparser + BeautifulSoup · arXiv Atom API · pdfplumber · pandas · pytest · Docker Compose · Power BI
+Apache Airflow 3.3 · Databricks (Jobs + SQL Warehouse + Volumes/Files API) · dbt-databricks · PostgreSQL + pgvector + full-text search (`tsvector`/GIN, BM25 + RRF hibrit) · LlamaIndex · Google Gemini · sentence-transformers (CPU torch, `bge-reranker-v2-m3` cross-encoder) · FastAPI (SSE streaming, cookie oturumu) · pydantic · bcrypt · Google OAuth 2.0 · Brevo (transactional e-posta) · feedparser + BeautifulSoup · arXiv Atom API · pdfplumber · pandas · pytest · Docker Compose · Power BI
