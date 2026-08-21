@@ -651,13 +651,18 @@ with DAG(
         databricks_conn_id="databricks_default",
         job_id=833346909439227,
     )
-    
+
     fetch_pubmed = DatabricksRunNowOperator(
         task_id="fetch_pubmed",
         databricks_conn_id="databricks_default",
-        job_id=<DATABRICKS_JOB_ID>,  # 04_fetch_pubmed.py notebook'u Databricks'te job olarak
+        job_id=909285966447557,  # 04_fetch_pubmed.py notebook'u Databricks'te job olarak
                                       # oluşturulunca buraya yazılacak (01/02/03'teki gibi)
-        notebook_params={"pubmed_api_key": "{{ var.value.pubmed_api_key }}"},
+    )
+
+    europepmc_fulltext_parse = DatabricksRunNowOperator(
+        task_id="europepmc_fulltext_parse",
+        databricks_conn_id="databricks_default",
+        job_id=271129029187574,  # senin Databricks'ten alacağın ID
     )
 
     run_dbt_models = BashOperator(
@@ -693,4 +698,5 @@ with DAG(
     # - bu yüzden run_dbt_models, fetch_articles VE arxiv_pdf_parse'ın ikisini
     # de bekliyor (RSS zaten hızlı biter, arXiv+PDF parse daha uzun sürer).
     fetch_arxiv >> arxiv_pdf_parse
-    [fetch_articles, arxiv_pdf_parse] >> run_dbt_models >> run_dbt_tests >> generate_embeddings
+    fetch_pubmed >> europepmc_fulltext_parse
+    [fetch_articles, arxiv_pdf_parse, europepmc_fulltext_parse] >> run_dbt_models >> run_dbt_tests >> generate_embeddings

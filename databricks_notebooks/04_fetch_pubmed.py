@@ -71,16 +71,29 @@ def _eutils_istek(endpoint: str, params: dict, max_deneme: int = 5) -> str | Non
 
 # COMMAND ----------
 
-def pubmed_id_listesi_cek(sorgu: str, max_sonuc: int) -> list[str]:
-    """esearch: sorguya uyan PMID listesini döner (detay yok, sadece ID)."""
-    ham = _eutils_istek("esearch.fcgi", {
-        "db": "pubmed", "term": sorgu, "retmax": max_sonuc,
-        "sort": "pub+date", "retmode": "xml",
-    })
-    if not ham:
+EUROPEPMC_SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+
+def europepmc_acik_erisim_pmidleri_bul(sorgu: str, max_sonuc: int) -> list[dict]:
+    """
+    Keşif artık Europe PMC üzerinden. SRC:MED = sadece MEDLINE/PubMed kaydı
+    (hakem denetimi garantisi), OPEN_ACCESS:Y = full-text'in Europe PMC'de
+    GERÇEKTEN bulunacağı garantisi (05'teki "bulundu ama boştu" riski biter).
+    Dönüş: [{pmid, pmcid}, ...] - pmcid burada zaten elimizde.
+    """
+    try:
+        response = requests.get(EUROPEPMC_SEARCH_URL, params={
+            "query": f"SRC:MED AND OPEN_ACCESS:Y AND ({sorgu})",
+            "format": "json", "resultType": "core",
+            "pageSize": max_sonuc, "sort": "P_PDATE_D desc",
+        }, headers=HEADERS, timeout=30)
+        response.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        print(f"  [EuropePMC] Keşif hatası: {e}")
         return []
-    kok = ET.fromstring(ham)
-    return [el.text for el in kok.findall(".//Id")]
+
+    sonuclar = response.json().get("resultList", {}).get("result", [])
+    return [{"pmid": s.get("pmid"), "pmcid": s.get("pmcid")}
+            for s in sonuclar if s.get("pmid") and s.get("pmcid")]
 
 # COMMAND ----------
 
@@ -196,13 +209,15 @@ def fetch_pubmed_domain_articles(domain_config: dict) -> list[dict]:
         sorgu = source["pubmed_sorgu"]
         max_sonuc = source.get("max_sonuc", 50)
 
-        print(f"[PubMed] '{sorgu}' sorgusu çekiliyor (max {max_sonuc})...")
-        pmid_listesi = pubmed_id_listesi_cek(sorgu, max_sonuc)
-        print(f"[PubMed] {len(pmid_listesi)} PMID bulundu.")
-        time.sleep(BEKLEME_SANIYE)
+        print(f"[EuropePMC] '{sorgu}' için açık erişimli hakemli makaleler aranıyor (max {max_sonuc})...")
+        eslesmeler = europepmc_acik_erisim_pmidleri_bul(sorgu, max_sonuc)
+        pmid_listesi = [e["pmid"] for e in eslesmeler]
+        pmcid_haritasi = {e["pmid"]: e["pmcid"] for e in eslesmeler}
+        print(f"[EuropePMC] {len(pmid_listesi)} açık erişimli PMID bulundu.")
+        time.sleep(0.5)
 
-        detaylar = pubmed_detaylarini_cek(pmid_listesi)
-        print(f"[PubMed] {len(detaylar)} makale detayı çekildi.")
+        detaylar = pubmed_detaylarini_cek(pmid_listesi)  # MeSH/yazar/dergi zenginleştirmesi - DEĞİŞMEDİ
+        print(f"[PubMed] {len(detaylar)} makale detayı zenginleştirildi.")
 
         for d in detaylar:
             if not d["pmid"]:
@@ -219,6 +234,7 @@ def fetch_pubmed_domain_articles(domain_config: dict) -> list[dict]:
                 "doc_type": "abstract_only",
                 "extra": json.dumps({
                     "pmid": d["pmid"],
+                    "pmcid": pmcid_haritasi.get(d["pmid"]),
                     "doi": d["doi"],
                     "journal": d["journal"],
                     "authors": d["authors"],
