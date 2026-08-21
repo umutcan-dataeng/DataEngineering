@@ -20,7 +20,7 @@ mobil app
 html kodunu object oriented yapma
 database'i sor(nerde kodda mı databrickste mi vb kullanıcı vb )
 Domainler genel alan-alt alanlar mıydı?
-
+Get?help ve language kısmı.
 
 
 
