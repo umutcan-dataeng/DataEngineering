@@ -155,6 +155,41 @@ def _doi_parse(makale_el) -> str | None:
 
 # COMMAND ----------
 
+def _publication_type_parse(makale_el) -> list[str]:
+    """PubMed'in kendi MeSH PublicationType etiketleri - kanıt hiyerarşisinin ana kaynağı."""
+    return [pt.text for pt in makale_el.findall(".//PublicationTypeList/PublicationType") if pt.text]
+
+def _study_type_belirle(publication_types: list[str], title: str, abstract: str) -> str:
+    """
+    MeSH PublicationType'tan kanıt hiyerarşisi seviyesi çıkarır (meta-analiz en üstte,
+    vaka raporu en altta). PublicationType alanı BİLİNEN BİR SORUNLA gelir: araştırmalar
+    (MS2 - arXiv 2104.06486) bu alanın sistematik olarak eksik etiketlendiğini gösteriyor -
+    gerçek bir RCT, MeSH'te "Randomized Controlled Trial" etiketini taşımayabiliyor.
+    Bu yüzden etiket boşsa/eşleşmiyorsa başlık+abstract'ta "randomized"/"randomised"
+    geçip geçmediğine bakan bir yedek kontrol var - MeSH'in kaçırdığı RCT'leri
+    "şüpheli" olarak işaretler, sessizce "bilinmiyor"a düşürmez.
+    """
+    pt_lower = {p.lower() for p in publication_types}
+    if "meta-analysis" in pt_lower or "systematic review" in pt_lower:
+        return "meta_analiz"
+    if "randomized controlled trial" in pt_lower:
+        return "rct"
+    if "clinical trial" in pt_lower or "controlled clinical trial" in pt_lower:
+        return "klinik_calisma"
+    if "cohort studies" in pt_lower or "observational study" in pt_lower or "multicenter study" in pt_lower:
+        return "kohort"
+    if "case reports" in pt_lower:
+        return "vaka_raporu"
+    if "review" in pt_lower:
+        return "derleme"
+
+    metin = f"{title} {abstract}".lower()
+    if "randomized" in metin or "randomised" in metin:
+        return "rct_supheli"  # MeSH etiketi yok ama metinde geçiyor - elle doğrulama önerilir
+    return "bilinmiyor"
+
+# COMMAND ----------
+
 def pubmed_detaylarini_cek(pmid_listesi: list[str]) -> list[dict]:
     """
     efetch: PMID listesini XML detaya çevirir. NCBI TEK istekte yüzlerce ID
@@ -178,15 +213,21 @@ def pubmed_detaylarini_cek(pmid_listesi: list[str]) -> list[dict]:
             dergi = makale_el.findtext(".//Journal/Title") or ""
             pubdate_el = makale_el.find(".//Journal/JournalIssue/PubDate")
 
+            abstract = _abstract_parse(makale_el)
+            baslik_temiz = baslik.strip()
+            publication_types = _publication_type_parse(makale_el)
+
             tum_makaleler.append({
                 "pmid": pmid,
-                "title": baslik.strip(),
+                "title": baslik_temiz,
                 "journal": dergi,
                 "published": _pubdate_parse(pubdate_el),
-                "abstract": _abstract_parse(makale_el),
+                "abstract": abstract,
                 "mesh_terms": _mesh_terimleri_parse(makale_el),
                 "authors": _yazarlari_parse(makale_el),
                 "doi": _doi_parse(makale_el),
+                "publication_types": publication_types,
+                "study_type": _study_type_belirle(publication_types, baslik_temiz, abstract),
             })
     return tum_makaleler
 
@@ -239,6 +280,8 @@ def fetch_pubmed_domain_articles(domain_config: dict) -> list[dict]:
                     "journal": d["journal"],
                     "authors": d["authors"],
                     "mesh_terms": d["mesh_terms"],
+                    "publication_types": d["publication_types"],
+                    "study_type": d["study_type"],
                 }),
             })
 
