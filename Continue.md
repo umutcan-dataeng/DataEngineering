@@ -9,6 +9,52 @@ Serving HTTP on :: port 5500 (http://[::]:5500/) ...
 "http://localhost:5500/index.html"
 
 
+
+Bu bir hata değil ama önemli bir sinyal — retrieval çalışıyor (filtre_domain=tip, geçen=8), pipeline doğru işliyor, ama sonuç kalitesi zayıf. Ve bu tanıdık bir durum: tam olarak engineering domain'inin B4'te yaşadığı sorunun aynısı.
+
+Neden oluyor
+
+domains.yml'de tip domain'i hâlâ hiç kalibre edilmemiş varsayılanlarla duruyor:
+
+yaml
+esik: 0.5
+hibrit_kullan: false
+rerank_kullan: false
+
+Bunlar B1'de arXiv eklendiğinde de aynı varsayılanlardı — ve B4 ölçümü şunu bulmuştu: dense-only embedding, sıkı teknik/akademik terminolojiyi ayırt edemiyor. "Parapapillary gamma zone" gibi çok spesifik bir tıbbi terim, konu olarak yakın ama alakasız bir makaleden (senin gördüğün gibi presbiyopi hakkındaki bir makale) embedding uzayında yeterince ayrışmıyor — ikisi de "göz/oftalmoloji" bölgesinde kümeleniyor, dense arama gerçek eşleşmeyi üst sıraya çıkaramıyor.
+
+Tıp literatürü, mühendislikten bile daha yoğun bir terminolojiye sahip (Latince kökler, çok spesifik anatomik/klinik terimler) — yani bu sorunun engineering'den daha şiddetli çıkması sürpriz değil, aksine beklenen bir şey.
+
+Hızlı bir deney: engineering'in çözümünü tıp'a da uygula
+
+Kalıcı çözüm B4 tarzı bir golden eval set (ölçülmeden karar vermek istemeyiz, projenin "eval-driven development" ilkesine aykırı olur) ama önce ucuz bir deneyle sinyali görelim: C1/C2'nin tıp'ta da işe yarayıp yaramadığını hızlıca test edelim.
+
+domains.yml — tip domain'inde:
+
+Eski:
+
+yaml
+  - name: tip
+    display_name: "Tıp"
+    esik: 0.5
+    hibrit_kullan: false
+    rerank_kullan: false
+
+Yeni (geçici deney):
+
+yaml
+  - name: tip
+    display_name: "Tıp"
+    esik: 0.5
+    hibrit_kullan: true
+    rerank_kullan: true
+
+Admin panelden kaydet (kod tarafında hiçbir şey değişmiyor — domain_hibrit_ayarini_getir/domain_rerank_ayarini_getir zaten YAML'dan okuyor, docker compose restart rag-backend gerekecek çünkü README'de not düşülmüştü: "eşikler/bayraklarla aynı bedel: domains.yml panelden değiştirilirse restart gerekir"), sonra aynı soruyu tekrar sor.
+
+Beklentim: BM25/RRF (C1) "gamma zone" gibi nadir bir terimi kesin eşleştirip doğru makaleyi aday havuzuna sokacak, cross-encoder (C2) da onu üst sıraya çıkaracak — engineering'de MRR 0.35→0.59 kazancı gördüğümüz mekanizmanın aynısı.
+
+Bunu dene, sonucu paylaş. İyileşme görürsek bunu geçici bir "hızlı düzeltme" olarak bırakmayıp, E1'in resmi kapanışına bir not olarak roadmap'e ekleriz: "tip domain'i B4 tarzı golden eval bekliyor, şimdilik engineering'in kalibrasyonu ödünç alındı" — E2'ye geçmeden önce bunu biliyor olmak önemli.
+
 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 Client Secret
 989194853860-rhcc16uijd6jurtjdl5f69aaot541ft6.apps.googleusercontent.com Client ID
 
@@ -21,6 +67,7 @@ html kodunu object oriented yapma
 database'i sor(nerde kodda mı databrickste mi vb kullanıcı vb )
 Domainler genel alan-alt alanlar mıydı?
 Get?help ve language kısmı.
+Local'e taşıma fikri ? API yerine parametre indirme ?
 
 
 

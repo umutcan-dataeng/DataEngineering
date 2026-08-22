@@ -29,10 +29,16 @@ GOLDEN_SET = os.path.join(BURASI, "golden_set.jsonl")
 VARSAYILAN_ESIKLER = (0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75)
 
 
-def ham_skorlari_topla(kayitlar: list[dict], top_k: int = 10) -> list[dict]:
+def ham_skorlari_topla(kayitlar: list[dict], top_k: int = 10,
+                        hibrit: bool | None = False, rerank: bool | None = False) -> list[dict]:
     """
     Her soru için TEK SEFER retrieval yapar (esik=0.0 -> hiçbir şey elenmez).
     Dönen link+skor çiftleri, sweep'in geri kalanında tekrar tekrar kullanılır.
+
+    hibrit/rerank: run_eval.py'deki ile AYNI mantık - dense-only skor dağılımı
+    (cosine similarity) ile hibrit/rerank sonrası skor dağılımı (RRF/rerank
+    skoru) FARKLI ölçeklerde. Eşik kararı production'da GERÇEKTEN kullanılacak
+    konfigürasyon üzerinden alınmalı.
     """
     sonuclar = []
     toplam = len(kayitlar)
@@ -42,7 +48,9 @@ def ham_skorlari_topla(kayitlar: list[dict], top_k: int = 10) -> list[dict]:
             soru=kayit["soru"],
             domain=kayit.get("domain"),
             top_k=top_k,
-            esik=0.0,  # hiçbir şey elenmesin, ham veriyi biz filtreleyeceğiz
+            esik=0.0,
+            hibrit=hibrit,
+            rerank=rerank,
         )
         sonuclar.append({
             "id": kayit["id"],
@@ -108,12 +116,23 @@ def main():
     p.add_argument("--golden-set", default=GOLDEN_SET)
     p.add_argument("--esikler", type=float, nargs="+", default=list(VARSAYILAN_ESIKLER))
     p.add_argument("--top-k", type=int, default=10)
+    p.add_argument("--hibrit-mod", choices=["dense", "hibrit", "otomatik"], default="dense",
+                   help="run_eval.py ile AYNI anlam - C1 açık/kapalı/domains.yml'e göre.")
+    p.add_argument("--rerank-mod", choices=["kapali", "acik", "otomatik"], default="kapali",
+                   help="run_eval.py ile AYNI anlam - C2 açık/kapalı/domains.yml'e göre.")
     args = p.parse_args()
+
+    _hibrit_map = {"dense": False, "hibrit": True, "otomatik": None}
+    _rerank_map = {"kapali": False, "acik": True, "otomatik": None}
 
     kayitlar = golden_set_yukle(args.golden_set)
     print(f"{len(kayitlar)} soru için ham skorlar toplanıyor (tek geçiş)...\n")
 
-    ham_veriler = ham_skorlari_topla(kayitlar, top_k=args.top_k)
+    ham_veriler = ham_skorlari_topla(
+        kayitlar, top_k=args.top_k,
+        hibrit=_hibrit_map[args.hibrit_mod],
+        rerank=_rerank_map[args.rerank_mod],
+    )
 
     print(f"\n{len(args.esikler)} eşik değeri deneniyor: {args.esikler}\n")
     tablo = esik_sweep_calistir(ham_veriler, tuple(args.esikler))

@@ -114,7 +114,10 @@ METİN: {metin}"""
 
 #API DOLUNCA BEKLİYOR VE TEKRAR DEVAM EDİYOR
 def sorular_uret(makale: dict, max_deneme: int = 3) -> dict | None:
-    prompt_sablonu = PROMPT_AKADEMIK if makale.get("domain") == "engineering" else PROMPT_HABER
+    # ai_tech tek haber-kaynaklı domain; engineering/tip ve gelecekteki
+    # diğer domainler akademik/literatür kaynaklı - domain sayısı arttıkça
+    # her birini tek tek eklemek yerine ai_tech'i istisna tutmak daha sağlam.
+    prompt_sablonu = PROMPT_HABER if makale.get("domain") == "ai_tech" else PROMPT_AKADEMIK
     for deneme in range(1, max_deneme + 1):
         try:
             yanit = str(llm.complete(prompt_sablonu.format(title=makale["title"], metin=makale["metin"])))
