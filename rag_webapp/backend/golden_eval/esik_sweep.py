@@ -59,7 +59,7 @@ def ham_skorlari_topla(kayitlar: list[dict], top_k: int = 10,
             "ham_linkler": linkler,
             "ham_skorlar": skorlar,
         })
-        if i % 20 == 0 or i == toplam:
+        if i % 5 == 0 or i == toplam:
             print(f"  [{i}/{toplam}] ham skorlar toplandı", flush=True)
     return sonuclar
 

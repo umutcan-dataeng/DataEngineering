@@ -1220,6 +1220,11 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
 
     TOP_K = 8
     RRF_ADAY_SAYISI = 20
+    # DÜZELTME: sparse-only (dense'in top-20'sinde hiç yer almayan, sadece
+    # BM25'in bulduğu) node'lar için minimum rerank skoru. Kalibre edilmemiş,
+    # geçici güvenli bir başlangıç değeri - ileride golden set ile ölçülüp
+    # ayarlanabilir.
+    RERANK_ESIK = 0.3
 
     # C1 kalibrasyonu: hibrit HER domain'de iyileşme getirmiyor. engineering'de
     # (yoğun teknik terminoloji) recall@5'i ~5 kat artırdı; ai_tech'te (kısa/
@@ -1285,6 +1290,12 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         siralanmis = _rerank_ile_sirala(sorgu, aday_listesi)
         rrf_sirali_id_ler = [a["node_id"] for a in siralanmis]
 
+        # DÜZELTME: sparse-only node'ların rerank_skoru'nu ek_node_verileri'ne
+        # geri yazıyoruz - aşağıdaki nihai döngüde eşik kontrolü için lazım.
+        for a in siralanmis:
+            if a["node_id"] in ek_node_verileri:
+                ek_node_verileri[a["node_id"]]["rerank_skoru"] = a["rerank_skoru"]
+
     _esik_cache = {}
     sonuclar = []
     elenen = 0
@@ -1313,6 +1324,19 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         else:
             veri = ek_node_verileri.get(node_id)
             if not veri:
+                continue
+            # DÜZELTME: sparse-only node'lar daha önce HİÇ eşik kontrolünden
+            # geçmiyordu - BM25'in en zayıf/tesadüfi eşleşmesi bile filtresiz
+            # sonuçlara giriyordu (negatif sorularda yanlış pozitif kaynağı).
+            # rerank açıksa rerank_skoru üzerinden elenir; kapalıysa
+            # karşılaştırılabilir bir skor yok, güvenli tarafta kalıp elenir.
+            if rerank_uygula:
+                rerank_skoru = veri.get("rerank_skoru")
+                if rerank_skoru is None or rerank_skoru < RERANK_ESIK:
+                    elenen += 1
+                    continue
+            else:
+                elenen += 1
                 continue
             meta = veri["metadata"] or {}
             sonuclar.append({

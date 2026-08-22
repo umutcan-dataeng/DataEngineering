@@ -230,6 +230,7 @@ def retrieve_et(
                 ek_node_verileri[node_id] = {"text": text, "metadata": metadata}
 
     # --- C2: Rerank (opsiyonel) ---
+        # --- C2: Rerank (opsiyonel) ---
     if rerank:
         aday_listesi = []
         for node_id in rrf_sirali_id_ler:
@@ -240,6 +241,15 @@ def retrieve_et(
                 aday_listesi.append({"node_id": node_id, "text": ek_node_verileri[node_id]["text"]})
         siralanmis = _rerank_ile_sirala(soru, aday_listesi)
         rrf_sirali_id_ler = [a["node_id"] for a in siralanmis]
+
+        # tools.py'deki makale_ara ile AYNI düzeltme: sparse-only node'ların
+        # rerank_skoru'nu ek_node_verileri'ne geri yazıyoruz.
+        for a in siralanmis:
+            if a["node_id"] in ek_node_verileri:
+                ek_node_verileri[a["node_id"]]["rerank_skoru"] = a["rerank_skoru"]
+
+    # tools.py'deki makale_ara ile AYNI değer - senkron kalmalı.
+    RERANK_ESIK = 0.3
 
     linkler, skorlar = [], []
     for node_id in rrf_sirali_id_ler[:top_k]:
@@ -252,6 +262,14 @@ def retrieve_et(
             skorlar.append(round(float(skor_kaynagi), 6))
         else:
             veri = ek_node_verileri.get(node_id) or {}
+            # DÜZELTME: tools.py'deki makale_ara ile AYNI - sparse-only node'lar
+            # artık eşiksiz geçmiyor.
+            if rerank:
+                rerank_skoru = veri.get("rerank_skoru")
+                if rerank_skoru is None or rerank_skoru < RERANK_ESIK:
+                    continue
+            else:
+                continue
             meta = veri.get("metadata") or {}
             linkler.append(meta.get("link"))
             skor_kaynagi = rrf_skorlari[node_id] if rrf_skorlari is not None else 0.0
