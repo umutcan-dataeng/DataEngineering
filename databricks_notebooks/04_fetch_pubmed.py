@@ -326,6 +326,13 @@ if "summary_clean" not in df_pubmed.columns:
     df_pubmed = df_pubmed.withColumn("summary_clean", lit(None).cast("string"))
 
 if spark.catalog.tableExists("workspace.default.raw_articles"):
+    # DÜZELTME: df_pubmed'in KENDİ İÇİNDE aynı link'ten birden fazla satır
+    # olabilir (pubmed_goz ve pubmed_beyin_cerrahi sorguları aynı PMID'i
+    # bulmuş olabilir - bir makale hem göz hem nöroşirürji MeSH'i taşıyabilir).
+    # MERGE, kaynak tarafta tekillik zorunlu tutuyor (DELTA_MULTIPLE_SOURCE_ROW
+    # hatası) - hedefte değil. dropDuplicates burada güvenli: iki kopya da
+    # aynı efetch sonucundan geldiği için içerik özdeş, hangisi kalırsa kalsın.
+    df_pubmed = df_pubmed.dropDuplicates(["link"])
     df_pubmed.createOrReplaceTempView("pubmed_yeni_veri")
 
     # full_text VE doc_type KASITLI olarak güncellenmiyor: 05_europepmc_fulltext.py
