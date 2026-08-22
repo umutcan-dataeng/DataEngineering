@@ -186,6 +186,19 @@ def _study_type_belirle(publication_types: list[str], title: str, abstract: str)
     metin = f"{title} {abstract}".lower()
     if "randomized" in metin or "randomised" in metin:
         return "rct_supheli"  # MeSH etiketi yok ama metinde geçiyor - elle doğrulama önerilir
+
+    # DÜZELTME: PublicationType sözlüğü esas olarak KLİNİK/insan çalışmaları
+    # için tasarlanmış - hücre/hayvan deneyleri (in vitro/in vivo) doğal olarak
+    # sadece "Journal Article" taşır, bu "etiketleme eksikliği" değil, kanıt
+    # hiyerarşisinin bu makalelere hiç uygulanamayacağı anlamına gelir.
+    # Abstract'ta yaygın preklinik sinyalleri arayarak bunları ayrı bir
+    # kovaya (klinik olmayan) ayırıyoruz - "bilinmiyor" sadece gerçekten
+    # belirsiz kalanlar için kalsın.
+    preklinik_isaretleri = ("in vitro", "in vivo", "mice", "mouse", "murine",
+                             "rat model", "cell line", "cell viability", "rats")
+    if any(isaret in metin for isaret in preklinik_isaretleri):
+        return "preklinik"
+
     return "bilinmiyor"
 
 # COMMAND ----------
