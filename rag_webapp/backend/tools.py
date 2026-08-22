@@ -33,6 +33,32 @@ def aktif_domaini_ayarla(domain: str | None):
     """
     _aktif_domain.set(domain)
 
+def aktif_domaini_getir() -> str | None:
+    """main.py'nin, agent kurulurken hangi domain'in seçili olduğunu görebilmesi için."""
+    return _aktif_domain.get()
+
+
+TIP_ANSWER_POLICY = (
+    "TIP DOMAIN'İNE ÖZEL KURALLAR:\n"
+    "- Bu bir literatür tarama asistanıdır, KLİNİK KARAR DESTEĞİ değildir - "
+    "kullanıcı tedavi/tanı kararı ister gibi sorarsa bunu netleştir.\n"
+    "- Her önemli tıbbi iddiayı, hangi kaynaktan geldiğini belirterek ver "
+    "(iddia düzeyinde atıf - 'X makalesine göre...' gibi).\n"
+    "- Birden fazla kaynak farklı/çelişen sonuçlar veriyorsa ORTALAMASINI ALMA "
+    "veya tek bir sonuçmuş gibi birleştirme - her kaynağın ne dediğini AYRI AYRI belirt.\n"
+    "- Kaynak metninde '[Kanıt türü: ...]' notu varsa dikkate al: 'vaka_raporu' tek "
+    "hastaya dayanır ve genellenemez; 'preklinik' hayvan/hücre çalışmasıdır, doğrudan "
+    "insana uygulanamaz; 'rct'/'meta_analiz' göreceli olarak daha güçlü kanıttır. "
+    "Bu farkı cevabında belirt, farklı kanıt türlerini birbirine eşit ağırlıkta sunma."
+)
+
+
+def domain_answer_policy_getir(domain: str | None) -> str | None:
+    """Domain'e özel ek answer policy metni. Şimdilik sadece tip, ileride
+    genişleyebilir (ör. dict'e çevirmek), o zamana kadar basit if yeterli."""
+    if domain == "tip":
+        return TIP_ANSWER_POLICY
+    return None
 
 def domain_listesi_getir() -> list[dict]:
     """
@@ -1313,23 +1339,31 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
                 elenen += 1
                 continue
 
+            # E3: geri çekilmiş makale - kod seviyesinde zorlama, LLM'e hiç
+            # gösterilmiyor. D1'deki "filtreleme kararı asla agent'a bırakılmaz"
+            # ilkesiyle aynı desen.
+            extra_verisi = _extra_ayristir(meta)
+            if extra_verisi.get("geri_cekildi_mi") is True:
+                elenen += 1
+                continue
+
+            kanit_notu = ""
+            study_type = extra_verisi.get("study_type")
+            if study_type and study_type != "bilinmiyor":
+                kanit_notu = f"[Kanıt türü: {study_type}] "
+
             sonuclar.append({
                 "title": meta.get("title"),
                 "link": meta.get("link"),
                 "published_at": meta.get("published_at"),
                 "domain": meta.get("domain"),
                 "source": meta.get("source"),
-                "icerik_ozeti": node.text[:1500],
+                "icerik_ozeti": kanit_notu + node.text[:1500],
             })
         else:
             veri = ek_node_verileri.get(node_id)
             if not veri:
                 continue
-            # DÜZELTME: sparse-only node'lar daha önce HİÇ eşik kontrolünden
-            # geçmiyordu - BM25'in en zayıf/tesadüfi eşleşmesi bile filtresiz
-            # sonuçlara giriyordu (negatif sorularda yanlış pozitif kaynağı).
-            # rerank açıksa rerank_skoru üzerinden elenir; kapalıysa
-            # karşılaştırılabilir bir skor yok, güvenli tarafta kalıp elenir.
             if rerank_uygula:
                 rerank_skoru = veri.get("rerank_skoru")
                 if rerank_skoru is None or rerank_skoru < RERANK_ESIK:
@@ -1338,14 +1372,27 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
             else:
                 elenen += 1
                 continue
+
             meta = veri["metadata"] or {}
+
+            # E3: aynı geri çekilme kontrolü, sparse-only yol için de.
+            extra_verisi = _extra_ayristir(meta)
+            if extra_verisi.get("geri_cekildi_mi") is True:
+                elenen += 1
+                continue
+
+            kanit_notu = ""
+            study_type = extra_verisi.get("study_type")
+            if study_type and study_type != "bilinmiyor":
+                kanit_notu = f"[Kanıt türü: {study_type}] "
+
             sonuclar.append({
                 "title": meta.get("title"),
                 "link": meta.get("link"),
                 "published_at": meta.get("published_at"),
                 "domain": meta.get("domain"),
                 "source": meta.get("source"),
-                "icerik_ozeti": veri["text"][:1500],
+                "icerik_ozeti": kanit_notu + veri["text"][:1500],
             })
 
     rrf_toplam = len(rrf_skorlari) if rrf_skorlari is not None else len(dense_node_id_sirali)
@@ -1682,6 +1729,22 @@ def _rerank_ile_sirala(sorgu: str, adaylar: list[dict]) -> list[dict]:
     for aday, skor in zip(adaylar, skorlar):
         aday["rerank_skoru"] = float(skor)
     return sorted(adaylar, key=lambda a: a["rerank_skoru"], reverse=True)
+
+
+def _extra_ayristir(meta: dict) -> dict:
+    """
+    Node metadata'sındaki 'extra' JSON string'ini güvenle sözlüğe çevirir -
+    RSS/arXiv kaynaklı satırlarda extra farklı alanlar taşıyabilir ya da hiç
+    yoktur, bozuk/eksik veri sessizce boş sözlük döner, hata fırlatmaz.
+    """
+    import json as json_lib
+    ham = meta.get("extra")
+    if not ham:
+        return {}
+    try:
+        return json_lib.loads(ham)
+    except (json_lib.JSONDecodeError, TypeError):
+        return {}
 
 def _sparse_ara(sorgu: str, top_k: int, domain: str = None, source: str = None) -> list:
     """

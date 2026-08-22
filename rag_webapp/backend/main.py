@@ -96,6 +96,8 @@ from tools import (
     kullanici_sifre_guncelle,
     kullanicinin_tum_oturumlarini_sil,
     pgvector_sorgula,
+    aktif_domaini_getir,
+    domain_answer_policy_getir,
 )
 
 DOGRULA_KOMUTU = "doğrula"
@@ -240,6 +242,12 @@ def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
     domain_baglami = domain_baglam_metni_uret()
     if domain_baglami:
         cekirdek_kurallar = f"{cekirdek_kurallar}\n\n{domain_baglami}"
+
+    # E3: kullanıcı belirli bir domain SEÇTİYSE (D1'in hard filter'ı devrede),
+    # o domain'e özel answer policy varsa ekle - şimdilik sadece tip.
+    ek_policy = domain_answer_policy_getir(aktif_domaini_getir())
+    if ek_policy:
+        cekirdek_kurallar = f"{cekirdek_kurallar}\n\n{ek_policy}"
 
     if kullanici_talimati:
         talimat = kullanici_talimati.strip()[:300]
