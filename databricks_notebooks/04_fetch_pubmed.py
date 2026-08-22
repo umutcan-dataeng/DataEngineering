@@ -159,6 +159,20 @@ def _publication_type_parse(makale_el) -> list[str]:
     """PubMed'in kendi MeSH PublicationType etiketleri - kanıt hiyerarşisinin ana kaynağı."""
     return [pt.text for pt in makale_el.findall(".//PublicationTypeList/PublicationType") if pt.text]
 
+def _retraction_kontrolu(makale_el) -> dict:
+    """
+    PubMed'in kendi efetch XML'i, bir makale geri çekildiğinde orijinal kayda
+    otomatik olarak CommentsCorrections[RefType=RetractionIn] ekler - ekstra
+    bir API çağrısı (Retraction Watch/Crossref) GEREKMİYOR, zaten elimizdeki
+    veride. RetractionIn = "bu makale geri çekildi", retraction notice'ın
+    PMID'si RefSource/PMID alanında taşınır.
+    """
+    for cc in makale_el.findall(".//CommentsCorrectionsList/CommentsCorrections"):
+        if cc.get("RefType") == "RetractionIn":
+            notice_pmid = cc.findtext("PMID")
+            return {"geri_cekildi_mi": True, "retraction_notice_pmid": notice_pmid}
+    return {"geri_cekildi_mi": False, "retraction_notice_pmid": None}
+
 def _study_type_belirle(publication_types: list[str], title: str, abstract: str) -> str:
     """
     MeSH PublicationType'tan kanıt hiyerarşisi seviyesi çıkarır (meta-analiz en üstte,
@@ -229,6 +243,7 @@ def pubmed_detaylarini_cek(pmid_listesi: list[str]) -> list[dict]:
             abstract = _abstract_parse(makale_el)
             baslik_temiz = baslik.strip()
             publication_types = _publication_type_parse(makale_el)
+            retraction = _retraction_kontrolu(makale_el)
 
             tum_makaleler.append({
                 "pmid": pmid,
@@ -241,6 +256,8 @@ def pubmed_detaylarini_cek(pmid_listesi: list[str]) -> list[dict]:
                 "doi": _doi_parse(makale_el),
                 "publication_types": publication_types,
                 "study_type": _study_type_belirle(publication_types, baslik_temiz, abstract),
+                "geri_cekildi_mi": retraction["geri_cekildi_mi"],
+                "retraction_notice_pmid": retraction["retraction_notice_pmid"],
             })
     return tum_makaleler
 
@@ -295,6 +312,8 @@ def fetch_pubmed_domain_articles(domain_config: dict) -> list[dict]:
                     "mesh_terms": d["mesh_terms"],
                     "publication_types": d["publication_types"],
                     "study_type": d["study_type"],
+                    "geri_cekildi_mi": d["geri_cekildi_mi"],
+                    "retraction_notice_pmid": d["retraction_notice_pmid"],
                 }),
             })
 
