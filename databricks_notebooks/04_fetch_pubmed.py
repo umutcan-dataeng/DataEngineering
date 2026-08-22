@@ -320,22 +320,41 @@ else:
 
 from pyspark.sql.functions import lit
 
+if "published_ts" not in df_pubmed.columns:
+    df_pubmed = df_pubmed.withColumn("published_ts", lit(None).cast("timestamp"))
+if "summary_clean" not in df_pubmed.columns:
+    df_pubmed = df_pubmed.withColumn("summary_clean", lit(None).cast("string"))
+
 if spark.catalog.tableExists("workspace.default.raw_articles"):
-    mevcut_df = spark.read.table("workspace.default.raw_articles")
+    df_pubmed.createOrReplaceTempView("pubmed_yeni_veri")
 
-    if "published_ts" not in df_pubmed.columns:
-        df_pubmed = df_pubmed.withColumn("published_ts", lit(None).cast("timestamp"))
-    if "summary_clean" not in df_pubmed.columns:
-        df_pubmed = df_pubmed.withColumn("summary_clean", lit(None).cast("string"))
-
-    birlesik_df = mevcut_df.unionByName(df_pubmed)
+    # full_text VE doc_type KASITLI olarak güncellenmiyor: 05_europepmc_fulltext.py
+    # bu satırı zaten full_paper'a yükseltmiş olabilir. 04'ün ürettiği her satır
+    # full_text=None/doc_type='abstract_only' taşıdığı için, bunları da MERGE
+    # edersek 05'in kazandırdığı tam metni SESSİZCE SİLERİZ - bu satır tam
+    # olarak o regresyonu önlüyor. Tazelenmesi güvenli olan alanlar (başlık,
+    # özet, MeSH/study_type/publication_types) güncelleniyor.
+    spark.sql("""
+        MERGE INTO workspace.default.raw_articles AS hedef
+        USING pubmed_yeni_veri AS kaynak
+        ON hedef.link = kaynak.link
+        WHEN MATCHED THEN UPDATE SET
+            hedef.title = kaynak.title,
+            hedef.summary = kaynak.summary,
+            hedef.extra = kaynak.extra
+        WHEN NOT MATCHED THEN INSERT (
+            link, title, domain, source, published, summary, full_text,
+            source_type, doc_type, extra, published_ts, summary_clean
+        ) VALUES (
+            kaynak.link, kaynak.title, kaynak.domain, kaynak.source, kaynak.published,
+            kaynak.summary, kaynak.full_text, kaynak.source_type, kaynak.doc_type,
+            kaynak.extra, kaynak.published_ts, kaynak.summary_clean
+        )
+    """)
+    print("MERGE tamamlandı (mevcut satırlar güncellendi, yeni satırlar eklendi).")
 else:
-    birlesik_df = df_pubmed
-
-temiz_df = birlesik_df.dropDuplicates(["link"])
-temiz_df.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("workspace.default.raw_articles")
-
-print(f"Tabloda toplam {temiz_df.count()} benzersiz makale var.")
+    df_pubmed.write.mode("overwrite").saveAsTable("workspace.default.raw_articles")
+    print(f"Tablo ilk kez oluşturuldu, {df_pubmed.count()} satır.")
 
 # COMMAND ----------
 
