@@ -63,12 +63,13 @@ f9731d3a7d21642d8733404e5fa3c4691007 PUBMED API
 
 Mobil girişi yapılacak eposta vb cart curt
 mobil app
-html kodunu object oriented yapma
+html kodunu object oriented yapma CLEAN KOD import'u düzeltme.Profesyonelleştir, Bir şirketleşme mantığında.
 database'i sor(nerde kodda mı databrickste mi vb kullanıcı vb )
 Domainler genel alan-alt alanlar mıydı?
 Get?help ve language kısmı.
 Local'e taşıma fikri ? API yerine parametre indirme ?
-
+Kota sınırlaması koyduğumuz kodları düzeltelim. FREE TIER TO PAID TIER mekanizmaları.
+Query ve retrieval mekanizmasını iyileştirmek.!!!
 
 
 

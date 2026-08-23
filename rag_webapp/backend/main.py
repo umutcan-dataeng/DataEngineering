@@ -1,5 +1,5 @@
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request, Cookie
+from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request, Cookie, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List
@@ -98,6 +98,14 @@ from tools import (
     pgvector_sorgula,
     aktif_domaini_getir,
     domain_answer_policy_getir,
+    belge_kaydet,
+    belge_getir,
+    belge_konu_analizi_yap,
+    belge_konu_analizini_guncelle,
+    belge_metin_cikar,
+    belgeyi_literatur_ile_karsilastir_async,
+    kisisel_belgede_ara_async,
+    aktif_kullaniciyi_ayarla,
 )
 
 DOGRULA_KOMUTU = "doğrula"
@@ -198,7 +206,37 @@ tools = [
             "backend doğru linki kendisi bulur. Yeni bir arama veya tarih bazlı listeleme YAPMA."
         ),
     ),
+    FunctionTool.from_defaults(
+        async_fn=belgeyi_literatur_ile_karsilastir_async,
+        name="belgeyi_literatur_ile_karsilastir",
+        description=(
+            "Kullanıcının sohbette EN SON YÜKLEDİĞİ belgeyi (PDF) mevcut kaynaklarla (makale, "
+            "karar, doküman) karşılaştırır - hangi belgeden bahsedildiğini SEN BELİRLEMEZSİN, "
+            "sistem otomatik bulur, dosya adı/linki VERMENE gerek yok. "
+            "Kullanıcı şunlara benzer bir şey sorduğunda kullan: 'bu tezi/belgeyi destekleyecek "
+            "makaleler var mı', 'bu çalışmayla çelişen bir şey var mı', 'bu davaya benzer emsal "
+            "kararlar var mı', 'bu belgede eksik gördüğün, ekleyebileceğim ne var'. "
+            "CEVAP FORMATI ZORUNLU: Bulunan HER KAYNAK için AYRI bir madde aç, madde başlığında "
+            "kaynağın adını VE ilişki türünü (Destekliyor / Çelişiyor / Ek Bilgi) belirt, altına "
+            "SADECE o kaynağa ait somut gerekçeyi yaz. Kaynakları TEMATİK BAŞLIKLAR ALTINDA "
+            "GRUPLAMA veya birbirine karıştırarak TEK BİR ANLATIYA dönüştürme - kullanıcı her "
+            "kaynağı ayrı ayrı, hızlıca tarayıp hangisini önce inceleyeceğine karar verebilmeli."
+        ),
+    ),
+    FunctionTool.from_defaults(
+        async_fn=kisisel_belgede_ara_async,
+        name="kisisel_belgede_ara",
+        description=(
+            "Kullanıcının sohbette EN SON YÜKLEDİĞİ belgenin (PDF) İÇERİĞİNDE arama yapar - "
+            "'bu belgede X ne diyor', 'belgenin Y bölümünde ne anlatılıyor', 'yüklediğim dosyada "
+            "Z hakkında bilgi var mı' gibi sorularda kullanılır. "
+            "makale_ara'dan FARKI: makale_ara mevcut kaynak veritabanında (makaleler/kararlar) "
+            "arar, bu tool SADECE kullanıcının kendi yüklediği belgenin içinde arar - ikisini "
+            "KARIŞTIRMA. Hangi belgeden bahsedildiğini SEN BELİRLEMEZSİN, sistem otomatik bulur."
+        ),
+    ),
 ]
+
 
 def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
     print(f"[TALİMAT KONTROLÜ]: {repr(kullanici_talimati)}")
@@ -802,6 +840,42 @@ def yeni_sohbet(oturum: dict = Depends(kullanici_dogrula)):
     return {"conversation_id": yeni_id}
 
 
+@app.post("/belge-yukle")
+async def belge_yukle(
+    dosya: UploadFile = File(...),
+    conversation_id: str | None = Form(None),
+    oturum: dict = Depends(kullanici_dogrula),
+):
+    if dosya.content_type != "application/pdf":
+        raise HTTPException(status_code=400, detail="Sadece PDF dosyaları kabul edilir.")
+
+    if conversation_id and not sohbet_sahibi_mi(conversation_id, oturum["kullanici_id"]):
+        raise HTTPException(status_code=403, detail="Bu sohbete erişim yetkiniz yok.")
+
+    pdf_bytes = await dosya.read()
+
+    try:
+        tam_metin = belge_metin_cikar(pdf_bytes)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    # Ham PDF'i bellekten hiç diske yazmıyoruz - tam_metin çıkarıldıktan sonra
+    # pdf_bytes referansı fonksiyon sonunda çöpe gidiyor, kalıcı iz bırakmıyor.
+
+    belge_id = belge_kaydet(oturum["kullanici_id"], conversation_id, dosya.filename, tam_metin)
+
+    konu_analizi = await belge_konu_analizi_yap(tam_metin, Settings.llm)
+    belge_konu_analizini_guncelle(belge_id, konu_analizi)
+
+    return {
+        "belge_id": belge_id,
+        "dosya_adi": dosya.filename,
+        "belge_turu": konu_analizi.get("belge_turu"),
+        "ozet": konu_analizi.get("ozet"),
+        "alt_konular": konu_analizi.get("alt_konular", []),
+    }
+
+
 @app.get("/sohbetler")
 def sohbetler(oturum: dict = Depends(kullanici_dogrula)):
     return {"sohbetler": sohbetleri_listele(oturum["kullanici_id"])}
@@ -836,6 +910,7 @@ def sohbet_sil_endpoint(conversation_id: str, oturum: dict = Depends(kullanici_d
 
 @app.post("/sor")
 async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(kullanici_dogrula)):
+    aktif_kullaniciyi_ayarla(oturum["kullanici_id"])
     soru = istek.soru.strip()
     conversation_id = istek.conversation_id
 
@@ -900,6 +975,22 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(kullanici_dogrula))
                         kaynaklar[item["link"]] = item.get("title")
                 if tool_output.get("ozet"):
                     baglam_parcalari.append(f"[Özet]\n{tool_output['ozet']}")
+
+            # F1/Senaryo B: belgeyi_literatur_ile_karsilastir'ın çıktı şekli
+            # farklı ("degerlendirmeler" - her kaynağın kendi gerekçesi var).
+            # Gerekçeyi kaynağın metniyle BİRLİKTE bağlama koyuyoruz ki LLM
+            # cevabında bu gerekçeyi ATMADAN aktarsın (tool talimatındaki
+            # "sonucu OLDUĞU GİBİ sun" kuralı burada uygulanıyor).
+            elif isinstance(tool_output, dict) and "degerlendirmeler" in tool_output:
+                if tool_output.get("hata"):
+                    baglam_parcalari.append(f"[Belge Karşılaştırma Hatası]\n{tool_output['hata']}")
+                for item in tool_output["degerlendirmeler"]:
+                    if item.get("link"):
+                        kaynaklar[item["link"]] = item.get("title")
+                        baglam_parcalari.append(
+                            f"[{item.get('title')}] İlişki: {item.get('iliski')}\n"
+                            f"Gerekçe: {item.get('gerekce')}"
+                        )
 
     sonuc = await handler
 
@@ -980,77 +1071,99 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_do
     ]
 
     async def olay_uretici():
+        try:
+            aktif_kullaniciyi_ayarla(oturum["kullanici_id"])
+            if conversation_id:
+                aktif_sohbeti_ayarla(conversation_id)
+            aktif_domaini_ayarla(istek.aktif_domain)
 
-        if conversation_id:
-            aktif_sohbeti_ayarla(conversation_id)
-        aktif_domaini_ayarla(istek.aktif_domain)
+            yield sse({"tip": "user_mesaj_id", "mesaj_id": kullanici_mesaj_id})
 
-        yield sse({"tip": "user_mesaj_id", "mesaj_id": kullanici_mesaj_id})
+            token_sayaci = TokenCountingHandler()
+            Settings.callback_manager = CallbackManager([token_sayaci])
 
-        token_sayaci = TokenCountingHandler()
-        Settings.callback_manager = CallbackManager([token_sayaci])
+            agent_bu_istek = agent_olustur(istek.kullanici_talimati)
+            handler = agent_bu_istek.run(user_msg=soru, chat_history=chat_history)
 
-        agent_bu_istek = agent_olustur(istek.kullanici_talimati)
-        handler = agent_bu_istek.run(user_msg=soru, chat_history=chat_history)
+            kaynaklar = {}
+            baglam_parcalari = []
+            kullanilan_toollar = []
 
-        kaynaklar = {}
-        baglam_parcalari = []
-        kullanilan_toollar = []
+            async for event in handler.stream_events():
+                if isinstance(event, ToolCall):
+                    yield sse({"tip": "tool_start", "tool": event.tool_name})
 
-        async for event in handler.stream_events():
-            if isinstance(event, ToolCall):
-                yield sse({"tip": "tool_start", "tool": event.tool_name})
+                elif isinstance(event, ToolCallResult):
+                    print(f"[TOOL ÇAĞRILDI] {event.tool_name} | argümanlar: {event.tool_kwargs}")
+                    kullanilan_toollar.append(event.tool_name)
+                    yield sse({"tip": "tool_end", "tool": event.tool_name})
 
-            elif isinstance(event, ToolCallResult):
-                print(f"[TOOL ÇAĞRILDI] {event.tool_name} | argümanlar: {event.tool_kwargs}")
-                kullanilan_toollar.append(event.tool_name)
-                yield sse({"tip": "tool_end", "tool": event.tool_name})
+                    tool_output = event.tool_output.raw_output
+                    if isinstance(tool_output, list):
+                        for item in tool_output:
+                            if isinstance(item, dict) and item.get("link"):
+                                kaynaklar[item["link"]] = item.get("title")
+                                if item.get("icerik"):
+                                    baglam_parcalari.append(f"[{item.get('title')}]\n{item['icerik']}")
+                    elif isinstance(tool_output, dict) and "kaynaklar" in tool_output:
+                        for item in tool_output["kaynaklar"]:
+                            if item.get("link"):
+                                kaynaklar[item["link"]] = item.get("title")
+                        if tool_output.get("ozet"):
+                            baglam_parcalari.append(f"[Özet]\n{tool_output['ozet']}")
+                    elif isinstance(tool_output, dict) and "degerlendirmeler" in tool_output:
+                        if tool_output.get("hata"):
+                            baglam_parcalari.append(f"[Belge Karşılaştırma Hatası]\n{tool_output['hata']}")
+                        for item in tool_output["degerlendirmeler"]:
+                            if item.get("link"):
+                                kaynaklar[item["link"]] = item.get("title")
+                                baglam_parcalari.append(
+                                    f"[{item.get('title')}] İlişki: {item.get('iliski')}\n"
+                                    f"Gerekçe: {item.get('gerekce')}"
+                                )
 
-                tool_output = event.tool_output.raw_output
-                if isinstance(tool_output, list):
-                    for item in tool_output:
-                        if isinstance(item, dict) and item.get("link"):
-                            kaynaklar[item["link"]] = item.get("title")
-                            if item.get("icerik"):
-                                baglam_parcalari.append(f"[{item.get('title')}]\n{item['icerik']}")
-                elif isinstance(tool_output, dict) and "kaynaklar" in tool_output:
-                    for item in tool_output["kaynaklar"]:
-                        if item.get("link"):
-                            kaynaklar[item["link"]] = item.get("title")
-                    if tool_output.get("ozet"):
-                        baglam_parcalari.append(f"[Özet]\n{tool_output['ozet']}")
+                elif isinstance(event, AgentStream):
+                    if event.delta:
+                        yield sse({"tip": "token", "metin": event.delta})
 
-            elif isinstance(event, AgentStream):
-                if event.delta:
-                    yield sse({"tip": "token", "metin": event.delta})
+            sonuc = await handler
 
-        sonuc = await handler
+            if conversation_id:
+                sohbet_baglam_deposu[conversation_id] = baglam_parcalari
+                sohbet_cevap_deposu[conversation_id] = str(sonuc)
 
-        if conversation_id:
-            sohbet_baglam_deposu[conversation_id] = baglam_parcalari
-            sohbet_cevap_deposu[conversation_id] = str(sonuc)
+            kaynaklar_listesi = [{"title": t, "link": l} for l, t in kaynaklar.items()]
+            etiketli_toollar = [TOOL_ETIKETLERI.get(t, t) for t in set(kullanilan_toollar)]
+            toplam_llm_cagri = len(token_sayaci.llm_token_counts)
+            toplam_token = token_sayaci.total_llm_token_count
+            gunluk_kullanim_arttir(max(toplam_llm_cagri, 1), toplam_token)
 
-        kaynaklar_listesi = [{"title": t, "link": l} for l, t in kaynaklar.items()]
-        etiketli_toollar = [TOOL_ETIKETLERI.get(t, t) for t in set(kullanilan_toollar)]
-        toplam_llm_cagri = len(token_sayaci.llm_token_counts)
-        toplam_token = token_sayaci.total_llm_token_count
-        gunluk_kullanim_arttir(max(toplam_llm_cagri, 1), toplam_token)
+            mesaj_id = None
+            if conversation_id:
+                mesaj_id = mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi, etiketli_toollar)
 
-        mesaj_id = None
-        if conversation_id:
-             mesaj_id = mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi, etiketli_toollar)
+            kullanici_kota_arttir(oturum["kullanici_id"])
 
-        kullanici_kota_arttir(oturum["kullanici_id"])
-
-        yield sse({
-            "tip": "final",
-            "cevap": str(sonuc),
-            "kaynaklar": kaynaklar_listesi,
-            "kullanilan_toollar": etiketli_toollar,
-            "token_kullanimi": {"toplam": toplam_token, "cagri_sayisi": toplam_llm_cagri},
-            "mesaj_id": mesaj_id,
-        })
-        
+            yield sse({
+                "tip": "final",
+                "cevap": str(sonuc),
+                "kaynaklar": kaynaklar_listesi,
+                "kullanilan_toollar": etiketli_toollar,
+                "token_kullanimi": {"toplam": toplam_token, "cagri_sayisi": toplam_llm_cagri},
+                "mesaj_id": mesaj_id,
+            })
+        except Exception as e:
+            # Akış ortasında (LLM 429'u, RPD tükenmesi, beklenmedik hata) çökme
+            # yerine kullanıcıya ANLAŞILIR bir mesaj gönderiyoruz - önceki hâlde
+            # yakalanmamış hata SSE bağlantısını koparıyor, frontend bunu
+            # "sunucuya bağlanılamıyor" diye yanlış yorumluyordu.
+            hata_metni = str(e)
+            if "429" in hata_metni or "RESOURCE_EXHAUSTED" in hata_metni:
+                kullanici_mesaji = "Şu an çok fazla istek var, lütfen birkaç saniye sonra tekrar dene."
+            else:
+                kullanici_mesaji = "Beklenmedik bir hata oluştu, lütfen tekrar dene."
+            print(f"[SOR-STREAM HATA] {hata_metni[:500]}")
+            yield sse({"tip": "final", "cevap": kullanici_mesaji, "kaynaklar": [], "kullanilan_toollar": []})
 
     return StreamingResponse(olay_uretici(), media_type="text/event-stream")
 
