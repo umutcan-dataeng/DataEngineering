@@ -106,6 +106,8 @@ from tools import (
     belgeyi_literatur_ile_karsilastir_async,
     kisisel_belgede_ara_async,
     aktif_kullaniciyi_ayarla,
+    gorseli_getir_async,
+    son_gorsel_yukunu_al_ve_temizle,
 )
 
 DOGRULA_KOMUTU = "doğrula"
@@ -199,11 +201,14 @@ tools = [
         async_fn=oncul_kaynagi_ozetle_async,
         name="oncul_kaynagi_ozetle",
         description=(
-            "Konuşma geçmişinde EN SON gösterilen kaynak listesinden, POZİSYON NUMARASI belirtilen "
-            "makale(ler)i özetler. Kullanıcı 'ilkini özetle' -> konumlar=[1], 'ikinci makaleyi anlat' -> "
-            "konumlar=[2], 'ilk ikisini özetle' -> konumlar=[1,2] gibi kullanılır. "
-            "ÖNEMLİ: Link/URL kopyalamaya ÇALIŞMA, sadece pozisyon numarasını (1'den başlayarak) ver - "
-            "backend doğru linki kendisi bulur. Yeni bir arama veya tarih bazlı listeleme YAPMA."
+            "Konuşma geçmişinde EN SON gösterilen kaynaklardan, makale_ipuclari ile eşleşen "
+            "makale(ler)i özetler. Kullanıcı 'ilkini özetle', 'ikinci makaleyi anlat', 'ilk "
+            "ikisini özetle' gibi SAYI ile atıfta bulunursa, o sayı(lar) SENİN BİR ÖNCEKİ "
+            "CEVABINDA o numarayla andığın makale(ler)e aittir. Kendi önceki mesajına bak, "
+            "her numaraya karşılık gelen makalenin başlığından ayırt edici bir kelime/ifade "
+            "çıkar ve makale_ipuclari listesine ekle (örn. ['Cypress', 'BreakGuard']). "
+            "Kullanıcı makaleyi ismiyle/konusuyla andıysa doğrudan onu ipucu olarak kullan. "
+            "Link/URL kopyalamaya ÇALIŞMA. Yeni bir arama veya tarih bazlı listeleme YAPMA."
         ),
     ),
     FunctionTool.from_defaults(
@@ -233,6 +238,22 @@ tools = [
             "makale_ara'dan FARKI: makale_ara mevcut kaynak veritabanında (makaleler/kararlar) "
             "arar, bu tool SADECE kullanıcının kendi yüklediği belgenin içinde arar - ikisini "
             "KARIŞTIRMA. Hangi belgeden bahsedildiğini SEN BELİRLEMEZSİN, sistem otomatik bulur."
+        ),
+    ),
+    FunctionTool.from_defaults(
+        async_fn=gorseli_getir_async,
+        name="gorseli_getir",
+        description=(
+            "Sohbette EN SON GÖSTERİLEN kaynaklardan birinin içindeki bir görseli (tablo, "
+            "grafik, tıbbi görüntü vb.) bulur ve döndürür. Kullanıcı 'bu makalede X ile ilgili "
+            "görsel var mı', 'bu tablo/grafiği gösterir misin' gibi bir şey sorduğunda kullan. "
+            "sorgu: aranan görselin konusu/açıklaması. "
+            "makale_ipucu (ÖNEMLİ): Kullanıcı 'birinci/ilk/2. makale' gibi bir SAYI ile "
+            "atıfta bulunursa, bu sayı SENİN BİR ÖNCEKİ CEVABINDA o numarayla andığın "
+            "makaleye aittir - backend'in kaynak listesi sırasına DEĞİL. Kendi önceki "
+            "mesajına bak, o numaraya karşılık gelen makalenin başlığından ayırt edici "
+            "bir kelime/ifade çıkar (örn. 'Cypress', 'BreakGuard') ve makale_ipucu olarak "
+            "ver. Kullanıcı makaleyi ismiyle/konusuyla andıysa doğrudan onu kullan."
         ),
     ),
 ]
@@ -271,6 +292,15 @@ def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
         "POZİSYON NUMARASIYLA çağır (ilk=1, ikinci=2, üçüncü=3...). Linki metinden kopyalamaya ÇALIŞMA - "
         "bu hataya açıktır, sadece pozisyon numarası ver. Bu durumda makaleleri_ozetle veya makale_ara "
         "KULLANMA - onlar veritabanından yeni bir sorgu yapar ve konuşmadan kopmuş, alakasız bir makale getirebilir."
+        "Kullanıcı konuşma geçmişindeki bir makaleye referans veriyorsa ('ilkini özetle', "
+        "'ikinci makaleyi anlat', 'bahsettiğin haberi özetle', 'bu görseli göster' gibi), "
+        "oncul_kaynagi_ozetle veya gorseli_getir tool'unu KULLANICININ BELİRTTİĞİ SAYI/SIRA "
+        "senin BİR ÖNCEKİ CEVABINDA o sırayla andığın makaleye karşılık gelecek şekilde "
+        "çağır - backend'in ayrıca tuttuğu kaynak listesinin SIRASI değil. Yani 'birinci "
+        "makale' dediğinde, kendi cevabında hangi makaleyi ilk sırada/1. olarak yazdıysan "
+        "SEN onu kastet, o makalenin başlığından bir ipucu (kelime/ifade) çıkarıp tool'a ver. "
+        "Bu durumda makaleleri_ozetle veya makale_ara KULLANMA - onlar veritabanından yeni "
+        "bir sorgu yapar ve konuşmadan kopmuş, alakasız bir makale getirebilir."
     )
 
     # D2: kullanıcı domain SEÇMEDİYSE ("Tüm Alanlar"), agent'a runtime'da
@@ -991,6 +1021,13 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(kullanici_dogrula))
                             f"[{item.get('title')}] İlişki: {item.get('iliski')}\n"
                             f"Gerekçe: {item.get('gerekce')}"
                         )
+            elif isinstance(tool_output, dict) and tool_output.get("gorsel_bulundu"):
+                son_gorsel_yukunu_al_ve_temizle(conversation_id)  # /sor SSE göndermez, ama depoyu temizle  # /sor SSE göndermez, ama yan kanalı temizle
+                baglam_parcalari.append(
+                    f"[Görsel - {tool_output.get('gorsel_tipi')}]: {tool_output.get('aciklama')}"
+                )
+            elif isinstance(tool_output, dict) and "hata" in tool_output and not tool_output.get("gorsel_bulundu"):
+                baglam_parcalari.append(f"[Görsel Bulunamadı]: {tool_output['hata']}")
 
     sonuc = await handler
 
@@ -1088,6 +1125,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_do
             kaynaklar = {}
             baglam_parcalari = []
             kullanilan_toollar = []
+            son_gorsel = None
 
             async for event in handler.stream_events():
                 if isinstance(event, ToolCall):
@@ -1121,6 +1159,21 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_do
                                     f"[{item.get('title')}] İlişki: {item.get('iliski')}\n"
                                     f"Gerekçe: {item.get('gerekce')}"
                                 )
+                    elif isinstance(tool_output, dict) and tool_output.get("gorsel_bulundu"):
+                        gorsel_yuku = son_gorsel_yukunu_al_ve_temizle(conversation_id)
+                        if gorsel_yuku:
+                            son_gorsel = {
+                                "base64": gorsel_yuku["base64"],
+                                "mime": gorsel_yuku["mime"],
+                                "aciklama": tool_output.get("aciklama", ""),
+                                "gorsel_tipi": tool_output.get("gorsel_tipi", "diger"),
+                            }
+                            yield sse({"tip": "gorsel", **son_gorsel})
+                        baglam_parcalari.append(
+                            f"[Görsel - {tool_output.get('gorsel_tipi')}]: {tool_output.get('aciklama')}"
+                        )
+                    elif isinstance(tool_output, dict) and "hata" in tool_output and not tool_output.get("gorsel_bulundu"):
+                        baglam_parcalari.append(f"[Görsel Bulunamadı]: {tool_output['hata']}")
 
                 elif isinstance(event, AgentStream):
                     if event.delta:
@@ -1140,7 +1193,8 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_do
 
             mesaj_id = None
             if conversation_id:
-                mesaj_id = mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi, etiketli_toollar)
+                mesaj_id = mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi,
+                                         etiketli_toollar, son_gorsel)
 
             kullanici_kota_arttir(oturum["kullanici_id"])
 

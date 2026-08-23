@@ -10,6 +10,12 @@ Serving HTTP on :: port 5500 (http://[::]:5500/) ...
 
 
 
+
+Hâlâ açık iki küçük iş kaldı (bir önceki mesajlarda gündeme gelen, henüz uygulanmamış):
+
+Sohbet geçmişi yenilendiğinde görsellerin kaybolması (mesaj kaydına gorsel alanı eklenmesi — kodu verdim ama frontend'deki geçmiş-yükleme fonksiyonunu görmemi bekliyordum)
+Çoklu görsel kalıcılığı (son_gorsel şu an tek değişken, 4 görsel istendiğinde kalıcı kayıtta sadece sonuncusu saklanır) — bunu tek görsel senaryosundan sonra ayrı ele alacaktık
+
 Bu bir hata değil ama önemli bir sinyal — retrieval çalışıyor (filtre_domain=tip, geçen=8), pipeline doğru işliyor, ama sonuç kalitesi zayıf. Ve bu tanıdık bir durum: tam olarak engineering domain'inin B4'te yaşadığı sorunun aynısı.
 
 Neden oluyor
