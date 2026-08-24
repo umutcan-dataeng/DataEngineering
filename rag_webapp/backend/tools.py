@@ -310,7 +310,8 @@ CREATE TABLE IF NOT EXISTS yuklenen_belgeler (
     created_at TIMESTAMP DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS yuklenen_belgeler_kullanici_idx ON yuklenen_belgeler (kullanici_id, created_at DESC);
-ALTER TABLE messages ADD COLUMN IF NOT EXISTS gorsel JSONB;
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS gorseller JSONB;
 """
 
 
@@ -976,7 +977,7 @@ def sohbet_mesajlarini_getir(conversation_id: str, user_id: str) -> list[dict]:
     """
     satirlar = pgvector_sorgula(
         """
-        SELECT m.id, m.rol, m.icerik, m.kaynaklar, m.araclar, m.geri_bildirim, m.created_at, m.gorsel
+        SELECT m.id, m.rol, m.icerik, m.kaynaklar, m.araclar, m.geri_bildirim, m.created_at, m.gorseller
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         WHERE m.conversation_id = %s AND c.user_id = %s
@@ -988,22 +989,22 @@ def sohbet_mesajlarini_getir(conversation_id: str, user_id: str) -> list[dict]:
         {
             "id": str(id_), "rol": rol, "icerik": icerik,
             "kaynaklar": kaynaklar or [], "araclar": araclar or [],
-            "geri_bildirim": geri_bildirim, "gorsel": gorsel,
+            "geri_bildirim": geri_bildirim, "gorseller": gorseller or [],
         }
-        for id_, rol, icerik, kaynaklar, araclar, geri_bildirim, _, gorsel in satirlar
+        for id_, rol, icerik, kaynaklar, araclar, geri_bildirim, _, gorseller in satirlar
     ]
 
 #her çağrıldığında hem yeni mesajı ekliyor hem de
 def mesaj_kaydet(conversation_id: str, rol: str, icerik: str, kaynaklar: list = None,
-    araclar: list = None, gorsel: dict = None) -> str:
+                  araclar: list = None, gorseller: list = None) -> str:
     import json as json_lib
     conn = psycopg2.connect(**PG_BAGLANTI)
     cur = conn.cursor()
     cur.execute(
-        "INSERT INTO messages (conversation_id, rol, icerik, kaynaklar, araclar, gorsel) "
+        "INSERT INTO messages (conversation_id, rol, icerik, kaynaklar, araclar, gorseller) "
         "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
         (conversation_id, rol, icerik, json_lib.dumps(kaynaklar or []),
-         json_lib.dumps(araclar or []), json_lib.dumps(gorsel) if gorsel else None),
+         json_lib.dumps(araclar or []), json_lib.dumps(gorseller or [])),
     )
     yeni_id = cur.fetchone()[0]
 
@@ -2516,18 +2517,32 @@ async def _gorsel_analizini_getir_ve_cachele(link: str, gorsel: dict, llm) -> di
     anahtar = f"gorsel_analiz:v1:{link}:{gorsel['index']}"
 
     async def hesapla():
-        from google.genai import types as genai_types
+        from llama_index.core.llms import ChatMessage, TextBlock, ImageBlock
+
         gorsel_bytes = base64.b64decode(gorsel["base64"])
         prompt = GORSEL_ANALIZ_PROMPT.format(baglam=gorsel["baglam_metni"][:500])
+
+        # DÜZELTME: acomplete()'in image_documents parametresi standart LLM
+        # sınıfında (bizim kullandığımız GoogleGenAI) YOK SAYILIYORDU - eski
+        # MultiModalLLM sınıflarına (Reka/HuggingFace vb.) özgü bir parametreydi.
+        # Görsel girişi artık ChatMessage + ImageBlock ile, achat() üzerinden -
+        # bu, modern LlamaIndex'in tüm sağlayıcılarda (OpenAI/Anthropic/Gemini)
+        # ortak multimodal giriş yolu.
+        mesaj = ChatMessage(
+            role="user",
+            blocks=[
+                TextBlock(text=prompt),
+                ImageBlock(image=gorsel_bytes, image_mimetype=gorsel["mime"]),
+            ],
+        )
         async with GEMINI_ESZAMANLI_LIMIT:
-            yanit = await llm.acomplete(
-                prompt,
-                image_documents=[genai_types.Part.from_bytes(data=gorsel_bytes, mime_type=gorsel["mime"])],
-            )
-        temiz = str(yanit).strip().replace("```json", "").replace("```", "").strip()
+            yanit = await llm.achat([mesaj])
+
+        temiz = str(yanit.message.content).strip().replace("```json", "").replace("```", "").strip()
         try:
             return json_lib.dumps(json_lib.loads(temiz))
         except json_lib.JSONDecodeError:
+            print(f"  [GÖRSEL ANALİZ] JSON parse hatası, ham yanıt: {temiz[:300]!r}")
             return json_lib.dumps({"tip": "diger", "aciklama": "Görsel analiz edilemedi."})
 
     sonuc = await cache_ile_calistir(anahtar, hesapla)

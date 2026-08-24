@@ -247,13 +247,13 @@ tools = [
             "Sohbette EN SON GÖSTERİLEN kaynaklardan birinin içindeki bir görseli (tablo, "
             "grafik, tıbbi görüntü vb.) bulur ve döndürür. Kullanıcı 'bu makalede X ile ilgili "
             "görsel var mı', 'bu tablo/grafiği gösterir misin' gibi bir şey sorduğunda kullan. "
-            "sorgu: aranan görselin konusu/açıklaması. "
-            "makale_ipucu (ÖNEMLİ): Kullanıcı 'birinci/ilk/2. makale' gibi bir SAYI ile "
-            "atıfta bulunursa, bu sayı SENİN BİR ÖNCEKİ CEVABINDA o numarayla andığın "
-            "makaleye aittir - backend'in kaynak listesi sırasına DEĞİL. Kendi önceki "
-            "mesajına bak, o numaraya karşılık gelen makalenin başlığından ayırt edici "
-            "bir kelime/ifade çıkar (örn. 'Cypress', 'BreakGuard') ve makale_ipucu olarak "
-            "ver. Kullanıcı makaleyi ismiyle/konusuyla andıysa doğrudan onu kullan."
+            "sorgu: aranan TEK BİR görselin konusu/açıklaması. "
+            "ÇOKLU GÖRSEL KURALI: Kullanıcı birden fazla görsel istiyorsa (örn. 'Fig 5,6,7,8'i "
+            "getir'), bu tool'u HER GÖRSEL İÇİN AYRI AYRI çağır - 'Fig 5, Fig 6, Fig 7, Fig 8' "
+            "gibi birleştirilmiş TEK bir sorgu GÖNDERME, bu yanlış/alakasız bir görsele "
+            "eşleşmeye yol açar. Fig 6 istendiyse sorgu='Fig 6', ayrı bir çağrıda Fig 7 "
+            "istendiyse sorgu='Fig 7' şeklinde çağır. "
+            "makale_ipucu (ÖNEMLİ): ..."
         ),
     ),
 ]
@@ -1125,7 +1125,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_do
             kaynaklar = {}
             baglam_parcalari = []
             kullanilan_toollar = []
-            son_gorsel = None
+            son_gorseller = []
 
             async for event in handler.stream_events():
                 if isinstance(event, ToolCall):
@@ -1162,13 +1162,14 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_do
                     elif isinstance(tool_output, dict) and tool_output.get("gorsel_bulundu"):
                         gorsel_yuku = son_gorsel_yukunu_al_ve_temizle(conversation_id)
                         if gorsel_yuku:
-                            son_gorsel = {
+                            gorsel_verisi = {
                                 "base64": gorsel_yuku["base64"],
                                 "mime": gorsel_yuku["mime"],
                                 "aciklama": tool_output.get("aciklama", ""),
                                 "gorsel_tipi": tool_output.get("gorsel_tipi", "diger"),
                             }
-                            yield sse({"tip": "gorsel", **son_gorsel})
+                            son_gorseller.append(gorsel_verisi)
+                            yield sse({"tip": "gorsel", **gorsel_verisi})
                         baglam_parcalari.append(
                             f"[Görsel - {tool_output.get('gorsel_tipi')}]: {tool_output.get('aciklama')}"
                         )
@@ -1194,7 +1195,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(kullanici_do
             mesaj_id = None
             if conversation_id:
                 mesaj_id = mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi,
-                                         etiketli_toollar, son_gorsel)
+                                         etiketli_toollar, son_gorseller)
 
             kullanici_kota_arttir(oturum["kullanici_id"])
 
