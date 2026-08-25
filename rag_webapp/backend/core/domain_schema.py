@@ -40,7 +40,6 @@ class Source(BaseModel):
     )
     url: str = Field(..., min_length=1, description="RSS feed URL'i ya da API endpoint'i")
 
-    # --- rss_scrape'e özel ---
     content_container_class: Optional[str] = Field(
         default=None, description="rss_scrape için: makale gövdesinin CSS class'ı"
     )
@@ -48,7 +47,6 @@ class Source(BaseModel):
         default=None, description="rss_scrape için: paragraf CSS class'ı (opsiyonel, null olabilir)"
     )
 
-    # --- arxiv_api'ye özel (Faz B1) ---
     arxiv_category: Optional[str] = Field(
         default=None,
         description="arxiv_api için ZORUNLU: arXiv kategori kodu, örn. 'cs.SE', 'cs.AI'.",
@@ -60,7 +58,6 @@ class Source(BaseModel):
                      "kuralı gereği makul tutulmalı, varsayılan 50).",
     )
 
-    # --- pubmed_api'ye özel (Faz E1) ---
     pubmed_sorgu: Optional[str] = Field(
         default=None,
         description="pubmed_api için ZORUNLU: PubMed esearch sorgu string'i (MeSH Major Topic "
@@ -120,6 +117,8 @@ class Domain(BaseModel):
                      "güvenli tarafa düşer.",
     )
     sources: list[Source] = Field(..., min_length=1, description="En az bir kaynak zorunlu")
+
+
 class DomainsConfig(BaseModel):
     schema_version: int = Field(default=1, description="Şema sürümü, ileride kırıcı değişiklik takibi için")
     domains: list[Domain] = Field(..., min_length=1, description="En az bir domain zorunlu")
@@ -135,4 +134,3 @@ def domains_yaml_dogrula(veri: dict) -> DomainsConfig:
         return DomainsConfig(**veri)
     except Exception as e:
         raise ValueError(f"domains.yml şeması geçersiz: {e}")
-

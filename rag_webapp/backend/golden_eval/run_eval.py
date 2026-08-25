@@ -21,7 +21,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pandas as pd
-import config
+from core import config
 from golden_eval import metrics
 from golden_eval.retriever_runner import golden_set_yukle, golden_set_kostur
 

@@ -92,11 +92,29 @@ ArticlesPipeline/
 │       └── _articles_schema.yml         # unique / not_null / accepted_values testleri
 │
 ├── rag_webapp/
-│   ├── backend/
-│   │   ├── main.py           # FastAPI + agent + tüm endpoint'ler
-│   │   ├── tools.py          # agent tool'ları + veritabanı/şema katmanı + domain eşikleri
-│   │   ├── config.py         # TÜM ortam değişkenleri tek noktada
-│   │   ├── domain_schema.py  # domains.yml pydantic şeması (kaydetme anında doğrulama)
+│   ├── backend/              # Faz F2 sonrası PAKET yapısı (bkz. "Backend modül yapısı")
+│   │   ├── main.py           # SADECE FastAPI app kurulumu + router bağlama (46 satır)
+│   │   ├── core/             # ortak altyapı — hiçbir domain'e ait değil
+│   │   │   ├── config.py         # TÜM ortam değişkenleri tek noktada
+│   │   │   ├── db.py             # pgvector bağlantısı + SEMA_SQL + migrasyonlar
+│   │   │   ├── cache.py          # genel_cache okuma/yazma + admin cache işlemleri
+│   │   │   ├── llm.py            # Gemini Settings kurulumu + eşzamanlılık semaforu
+│   │   │   ├── vector.py         # PGVectorStore + VectorStoreIndex
+│   │   │   ├── state.py          # istek başına contextvars (aktif sohbet/domain/kullanıcı)
+│   │   │   ├── usage.py          # günlük Gemini kotası + kullanıcı kotası
+│   │   │   ├── domains.py        # domains.yml okuma + eşik/hibrit/rerank cache'leri
+│   │   │   ├── domain_schema.py  # domains.yml pydantic şeması (kaydetme anında doğrulama)
+│   │   │   └── email.py          # Brevo ile e-posta gönderimi
+│   │   ├── auth/             # kayıt / giriş / oturum / Google OAuth / şifre sıfırlama
+│   │   │   ├── schemas.py · service.py · router.py
+│   │   ├── chat/             # sohbet, agent, /sor, /sor-stream
+│   │   │   ├── schemas.py · retrieval.py · service.py · tools.py · router.py
+│   │   ├── documents/        # PDF yükleme + belge analizi
+│   │   │   ├── service.py · router.py
+│   │   ├── images/           # makale içi görsel çıkarma/analiz (router'ı yok)
+│   │   │   └── service.py
+│   │   ├── admin/            # admin paneli endpoint'leri
+│   │   │   ├── schemas.py · service.py · router.py
 │   │   ├── domain_example.yml# domains.yml referans örneği (production'a bağlı değil)
 │   │   ├── golden_eval/      # retrieval kalite ölçümü (golden set, metrikler, eşik sweep)
 │   │   │   ├── golden_set.jsonl              # 109 elle etiketli soru, ai_tech (dondurulmuş)
@@ -112,9 +130,10 @@ ArticlesPipeline/
 │   │   ├── Dockerfile        # CPU-only torch + build-time reranker indirmesi (HF_HOME)
 │   │   ├── pytest.ini
 │   │   ├── .env.example
-│   │   └── tests/            # pytest (79 test toplanıyor — D3 sonrası güncellenmedi, aşağıya bak)
+│   │   ├── tests/            # pytest (79 test toplanıyor — D3 sonrası güncellenmedi, aşağıya bak)
+│   │   └── OLU_KOD_ENVANTERI.md  # F2 sonrası ölü kod taraması (analiz; kod değiştirilmedi)
 │   ├── frontend/index.html   # tek dosyalık arayüz: auth ekranı + sohbet + ayarlar paneli
-│   └── OLU_KOD_ENVANTERI.md  # D3 sonrası ölü kod taraması (analiz; kod değiştirilmedi)
+│   └── OLU_KOD_ENVANTERI.md  # D3 sonrası tarama — frontend bulguları hâlâ geçerli
 │
 ├── setup.sh / setup.ps1      # .env kopyalama + FERNET_KEY üretimi + compose up
 ├── article_pipeline_dashboard.pbix
@@ -122,8 +141,35 @@ ArticlesPipeline/
 └── (not defteri / analiz dosyaları — kod değil)
     ├── Continue.md               # oturumlar arası "nerede kaldım" el notu (karar ve sıra)
     ├── BULGULAR.md               # kod okuma sırasında çıkan bulgular / teknik borç listesi
-    └── KONFIGURASYON-ANALIZI.md  # sistemin config-driven'lık seviyesinin kod referanslı analizi
+    ├── KONFIGURASYON-ANALIZI.md  # sistemin config-driven'lık seviyesinin kod referanslı analizi
+    └── GEREKSIZ_DOSYALAR.md      # depoda yeri olmayan/şüpheli dosya envanteri (analiz; silinmedi)
 ```
+
+### Backend modül yapısı (Faz F2)
+
+Backend, tek dosyalık `main.py` (1227 satır) + `tools.py` (2601 satır) + `config.py` +
+`domain_schema.py` yapısından **domain bazlı paketlere** ayrıldı. Kökteki eski
+`tools.py`, `config.py` ve `domain_schema.py` **silindi** — artık hiçbir şey onlara
+bağımlı değil. Her paketin sorumluluğu:
+
+| Paket | Sorumluluk |
+|---|---|
+| `main.py` | Yalnızca FastAPI app'ini kurar, CORS middleware'ini ekler, `startup` event'inde migrasyonları ve domain eşiklerini çalıştırır ve dört router'ı bağlar. İş mantığı içermez. |
+| `core/` | Hiçbir domain'e ait olmayan ortak altyapı: ortam değişkenleri (`config`), veritabanı bağlantısı ve şema migrasyonları (`db`), `genel_cache` (`cache`), Gemini `Settings` kurulumu (`llm`), pgvector index'i (`vector`), istek başına `contextvars` durumu (`state`), kota sayaçları (`usage`), `domains.yml` okuma/doğrulama (`domains` + `domain_schema`) ve e-posta gönderimi (`email`). |
+| `auth/` | Kimlik ve hesap: kayıt, giriş, oturum (cookie), Google OAuth, e-posta doğrulama, şifre sıfırlama. `kullanici_dogrula` / `admin_kullanici_dogrula` bağımlılıkları buradan gelir ve diğer tüm router'lar bunları kullanır. |
+| `chat/` | Sohbet ve soru-cevap: retrieval katmanı (`retrieval` — `makale_ara` / `makaleleri_listele` / `makale_sayisi`, hibrit + rerank), sohbet/mesaj kalıcılığı ve agent kurulumu (`service` → `agent_olustur`), agent tool tanımları (`tools`), `/sor` ve `/sor-stream` (`router`). |
+| `documents/` | Kullanıcının yüklediği PDF'ler: metin çıkarma, konu analizi, kişisel belgeyi embed etme, belgeyi literatürle karşılaştırma ve belge içinde arama. |
+| `images/` | Makale içi görsel çıkarma (arXiv PDF / PubMed PMC) ve görsel analizi. Kendi endpoint'i yoktur; yalnızca `chat/tools.py` üzerinden agent tool'u olarak sunulur. |
+| `admin/` | Admin paneli endpoint'leri: cache yönetimi, `domains.yml` düzenleme, geri bildirim listesi, kullanıcı yönetimi, kullanım istatistikleri. |
+
+Bağımlılık yönü tek yönlüdür: `core/` hiçbir domain paketini import etmez; domain
+paketleri `core/`'u ve gerektiğinde birbirini (`chat` ↔ `documents`/`images`) kullanır.
+`golden_eval/` production kodunu import eder ama tersi geçerli değildir.
+
+> ⚠ Modülerleştirme **davranışı bozmama** kuralıyla yapıldığı için, D3 taramasında
+> ölü olduğu tespit edilen kod (eski Bearer admin akışı) silinmedi, olduğu gibi
+> `admin/` paketine taşındı. Güncel envanter:
+> `rag_webapp/backend/OLU_KOD_ENVANTERI.md`.
 
 ---
 
@@ -530,11 +576,23 @@ Domain eşikleri, hibrit **ve** rerank bayrakları uygulama açılışında **bi
 >
 > Ayrıca `requirements.txt`'e D3 ile `bcrypt` eklendi; host'tan koşuyorsan sanal ortamda kurulu olması gerekir (yoksa `tools.py` import'unda `ModuleNotFoundError`). Testleri D3 auth'una taşımak Faz E'nin açık işlerinden biri.
 
+> ℹ **F2 modülerleştirmesi test sonuçlarını bozmadı — regresyon yok.** Yukarıdaki
+> sayılar (2026-08-21 koşumu) bilerek olduğu gibi bırakıldı. Modülerleştirme sonrası
+> doğrulama koşumu (2026-08-25, host, canlı pgvector'a bağlı): **79 test toplandı**
+> — sayı değişmedi, yani hiçbir test import hatasıyla düşmedi — ve sonuç
+> **63 geçti / 6 başarısız / 10 hata** oldu. Yani D3'ten kalan başarısızlıklardan
+> **hiçbiri artmadı**, iki tanesi paket ayrımıyla birlikte kendiliğinden düzeldi
+> (8 → 6). Kalan 6 başarısız + 10 hata, yukarıda anlatılan **aynı D3 uyumsuzluğudur**
+> (`user_id` imzaları ve cookie'siz `/sohbet*` çağrıları), modülerleştirmeden
+> kaynaklanmıyor. Konteyner içi koşum (`golden_eval` imaja girmediği için
+> `test_metrics.py` hariç, 61 test): 45 geçti / 6 başarısız / 10 hata — host koşumuyla
+> birebir aynı tablo.
+
 ```bash
 cd rag_webapp/backend && pytest
 ```
 
-`tests/test_metrics.py` **yalnızca host'tan** çalışır: `golden_eval` paketini import eder, `Dockerfile` ise imaja yalnızca `main.py` / `tools.py` / `config.py` / `domain_schema.py` / `tests/` kopyalar. Yani `docker compose exec rag-backend pytest` bu dosyada import hatası verir — metrik testleri host'taki sanal ortamdan koşulmalıdır.
+`tests/test_metrics.py` **yalnızca host'tan** çalışır: `golden_eval` paketini import eder, `Dockerfile` ise imaja yalnızca `main.py` / `core/` / `auth/` / `chat/` / `documents/` / `images/` / `admin/` / `pytest.ini` / `tests/` kopyalar — `golden_eval/` imaja **girmez** (F2 modülerleştirmesinde `COPY tools.py`/`config.py`/`domain_schema.py` satırlarının yerini paket kopyaları aldı, `golden_eval` yine dışarıda bırakıldı). Yani `docker compose exec rag-backend pytest` bu dosyada import hatası verir — metrik testleri host'taki sanal ortamdan koşulmalıdır.
 
 #### Ayarlar Paneli (D3 sonrası)
 
@@ -679,9 +737,9 @@ cp airflow-docker/.env.example airflow-docker/.env
 cp rag_webapp/backend/.env.example rag_webapp/backend/.env
 ```
 
-> ⚠ `rag_webapp/backend/.env.example` Faz D3'te güncellenmedi: `GOOGLE_*`, `BREVO_*`, `FRONTEND_BASE_URL`, `KULLANICI_TOKEN_SURESI_SANIYE` ve `KULLANICI_GUNLUK_SORU_LIMITI` şablonda **yok**. Aşağıdaki tablolar gerçek kaynağı — `config.py` — yansıtır; şablonu kopyaladıktan sonra eksik satırları elle ekle.
+> ⚠ `rag_webapp/backend/.env.example` Faz D3'te güncellenmedi: `GOOGLE_*`, `BREVO_*`, `FRONTEND_BASE_URL`, `KULLANICI_TOKEN_SURESI_SANIYE` ve `KULLANICI_GUNLUK_SORU_LIMITI` şablonda **yok**. Aşağıdaki tablolar gerçek kaynağı — `core/config.py` (F2 öncesi `config.py`) — yansıtır; şablonu kopyaladıktan sonra eksik satırları elle ekle.
 
-`rag_webapp/backend/.env` — tamamı `config.py` tarafından okunur:
+`rag_webapp/backend/.env` — tamamı `core/config.py` tarafından okunur:
 
 *Zorunlu*
 
@@ -701,7 +759,7 @@ cp rag_webapp/backend/.env.example rag_webapp/backend/.env
 | `GOOGLE_REDIRECT_URI` | Backend'in callback adresi, örn. `http://localhost:8001/google-callback`. Google Console'daki "Authorized redirect URIs" ile **birebir aynı** olmalı |
 | `FRONTEND_BASE_URL` | OAuth ve e-posta linklerinin geri döneceği arayüz adresi (varsayılan `http://localhost:5500/index.html`) |
 
-*Opsiyonel — varsayılanı `config.py`'de*
+*Opsiyonel — varsayılanı `core/config.py`'de*
 
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|

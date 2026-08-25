@@ -11,11 +11,6 @@ Serving HTTP on :: port 5500 (http://[::]:5500/) ...
 
 
 
-Hâlâ açık iki küçük iş kaldı (bir önceki mesajlarda gündeme gelen, henüz uygulanmamış):
-
-Sohbet geçmişi yenilendiğinde görsellerin kaybolması (mesaj kaydına gorsel alanı eklenmesi — kodu verdim ama frontend'deki geçmiş-yükleme fonksiyonunu görmemi bekliyordum)
-Çoklu görsel kalıcılığı (son_gorsel şu an tek değişken, 4 görsel istendiğinde kalıcı kayıtta sadece sonuncusu saklanır) — bunu tek görsel senaryosundan sonra ayrı ele alacaktık
-
 Bu bir hata değil ama önemli bir sinyal — retrieval çalışıyor (filtre_domain=tip, geçen=8), pipeline doğru işliyor, ama sonuç kalitesi zayıf. Ve bu tanıdık bir durum: tam olarak engineering domain'inin B4'te yaşadığı sorunun aynısı.
 
 Neden oluyor
@@ -81,20 +76,6 @@ Query ve retrieval mekanizmasını iyileştirmek.!!!
 
 
 
-
-
-
-
-
-
-
-
-
-Gerçek kalan işler
-Şifre sıfırlama — "şifremi unuttum" akışı. Brevo altyapısı zaten kurulu (brevo_eposta_gonder), sifre_sifirlama_token tablosu da hazır bekliyor, hiç kullanılmadı. Bu, Brevo işinin bitmemiş son parçası.
-B5 — eski admin kod temizliği. main.py'de hâlâ duran admin_dogrula, gecerli_admin_tokenlari, /admin/giris (eski Bearer akışı), index.html'de admin-overlay modalı, adminGirisYap/adminCikisYap/adminFetch gibi artık hiçbir UI elemanının çağırmadığı ölü kod. Zararsız ama temizlenmeli.
-
-Sıradaki adım hangisi olsun — şifre sıfırlama mı, yoksa B5 temizliği mi? İkisi de görece küçük, şifre sıfırlama biraz daha fazla kod (yeni endpoint'ler + frontend formu), B5 ise sadece silme işlemi.
 
 ![alt text](image.png)
 ![alt text](image-1.png)
@@ -1077,3 +1058,46 @@ Uzun hâli `BULGULAR.md`'de. Hâlâ kapanmamış olanlar:
 - `weekly_report_dag.py`'de `on_failure_callback` yok; e-posta adresleri iki DAG'de de hardcoded.
 - `tools.py` içindeki fonksiyon-içi `from main import index` (dairesel import). Çalışıyor ama kırılgan;
   madde 8'de index/retriever katmanı ayrı bir modüle alınırsa bu da temizlenir.
+
+
+
+
+
+
+
+
+
+
+
+Analiz tamamlandı. Üç dosya yazıldı, hiçbir kod dosyasına dokunulmadı (git status'ta yalnızca README.md değişti + iki yeni .md; diğer tüm M/D girdileri sizin modülerleştirme çalışmanızdan kalanlar).
+
+1. rag_webapp/backend/OLU_KOD_ENVANTERI.md (yeni)
+
+Backend'de backend/OLU_KOD_ENVANTERI.md yoktu — mevcut olan rag_webapp/OLU_KOD_ENVANTERI.md, silinmiş main.py/tools.py satırlarına göre yazılmış eski tarama. Yenisini onun devamı olarak yazdım.
+
+Bildiğiniz 3 bulgu doğrulandı (auth/service.py:258, documents/service.py:55, chat/tools.py:120 — tools listesinde gerçekten yok). Bunların dışında bulunanlar:
+
+Kırık import — en kritik: golden_eval/retriever_runner.py:57 → import tools as _tools_modul. Kökteki tools.py silindiği için bu satır artık ModuleNotFoundError veriyor (koşarak doğruladım) ve _tools_modul zaten dosyada hiç kullanılmıyor. Tek satır ama run_eval.py, esik_sweep.py, kontaminasyon_analizi.py, soru_uret.py'nin dördünü birden import edilemez hale getiriyor — yani golden_eval paketi şu an tamamen çalışmaz durumda.
+
+Ölü import'lar (pyflakes): documents/service.py:5 (core_cache) ve :8 (chat_service) hiç kullanılmıyor; chat/service.py:2'deki _guvenli_llm_cagrisi modül seviyesinde ölü — sadakat_kontrolu onu satır 244'te fonksiyon içinde yeniden import ediyor.
+
+Ölü Bearer admin zinciri: D3 taramasındaki zincir modülerleştirmede aynen admin/ paketine taşınmış, frontend tarafı da temizlenmediği için kanıt hâlâ geçerli — 13 kalem yeni satır numaralarıyla listelendi. GET /admin/istatistikler bunların içinde tek gerçekten hiç çağıranı olmayan endpoint (frontend'de string olarak da yok, testlerde de yok). Ayrıca sistem_ayari_* / admin_giris_log* yalnızca testlerden erişiliyor — silme sırasında birlikte ele alınması gerekiyor, ayrı tablo yaptım.
+
+ŞÜPHELİ bölümü (7 madde): core/vector.py:11 ve main.py:18-19'daki noqa: F401 import'ları pyflakes "unused" diyor ama yan etkili — silinmemeli, kesin listeye koymadım. Ayrıca TOOL_ETIKETLERI'nde 8 tool'un yalnızca 4'ü var (hata vermiyor, .get(t, t) fallback'i sayesinde ham ad düşüyor) ve images/service.py:124 ile chat/tools.py:153'teki _en_yakin_kaynagi_bul birebir kopya.
+
+2. GEREKSIZ_DOSYALAR.md (repo kökü, yeni)
+
+En dikkat çeken iki grup, ikisi de git'te takipli:
+
+- Güvenlik: airflow-docker/ altında 5 adet Netscape cookie jar (cookies.txt, cookies2.txt, kul1.txt, kul2.txt, admin_cookie.txt) — içlerinde gerçek kullanici_token oturum UUID'leri var, biri admin hesabının.
+- airflow-docker/cd, airflow-docker/curl, airflow-docker/docker, rag_webapp/frontend/python — dört adet 0 baytlık, adı kabuk komutu olan artık; df1d92b ile commit'lenmişler.
+
+.gitignore tarafında iyi haber: __pycache__, .pytest_cache, node_modules, .venv, logs/, target/ aramasında git'te tek bir takipli dosya çıkmadı. Ama __pycache__/ ve .pytest_cache/ için açık kural yok — koruma sadece *.pyc kuralına dayanıyor. Aranan ama bulunmayan kategorileri (IDE/OS artıkları, *.bak, deneme* vb.) ayrı bölümde belirttim ki "tarandı, temiz" olduğu görünsün.
+
+Şüpheli bölümünde: kökteki 14 image-*.png'ye README hiç atıf yapmıyor (yalnızca Continue.md), MODULERLESTIRME_PLANI.md 140 KB ile deponun en büyük metin dosyası, ve iki OLU_KOD_ENVANTERI.md'nin yan yana durması hangisinin güncel olduğunu belirsizleştiriyor.
+
+3. README.md (4 maddelik güncelleme)
+
+Dizin ağacındaki backend bölümünü yeni paket yapısıyla değiştirdim; "Backend modül yapısı (Faz F2)" başlığı altında paket başına 1-2 cümlelik sorumluluk tablosu ekledim; Dockerfile'ın ne kopyaladığını anlatan satırı gerçek Dockerfile içeriğine göre düzelttim (golden_eval imaja girmiyor açıklaması korundu) ve .env bölümündeki config.py referanslarını core/config.py yaptım. Faz anlatımları, mimari kararlar, known issues, roadmap'e dokunmadım.
+
+Test notu hakkında bir düzeltme: "regresyon yok" notunu yazabilmek için testleri gerçekten koşturdum, ve sonuç birebir aynı çıkmadı — daha iyi çıktı. Host koşumu (canlı pgvector'a bağlı): 79 test toplandı (sayı değişmedi), 63 geçti / 6 başarısız / 10 hata. README'deki 2026-08-21 sayıları 61/8/10 idi. Yani hiçbir test gerilemedi, iki tanesi düzelmiş. Sizin talimatınız gereği mevcut sayıları değiştirmedim; notu "8 → 6" farkını açıkça söyleyecek şekilde yazdım, "birebir aynı" demedim. Konteyner içi koşum da aynı tabloyu verdi (45/6/10, test_metrics.py hariç 61 test).

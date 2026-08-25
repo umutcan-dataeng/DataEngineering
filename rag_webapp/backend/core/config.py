@@ -60,3 +60,20 @@ if "file://null" in ALLOWED_ORIGINS:
 
 # ---- Vector store ----
 VECTOR_TABLE_NAME = os.getenv("VECTOR_TABLE_NAME", "article_embeddings")
+
+# ESKİ: bu sabit tools.py içinde, documents bölümünde tanımlıydı (satır 2111):
+# KISISEL_BELGE_DOMAIN_ISARETI = "__kisisel__"
+
+# YENİ: core/config.py'nin sonuna eklenecek
+# F1 güvenlik: kişisel belgeler bu ayırt edici domain değerini taşır -
+# makale_ara'nın domain seçili OLSA DA OLMASA DA bunu daima dışlaması için.
+# None kullanmıyoruz çünkü "domain=None" zaten "filtre yok" anlamına geliyor,
+# ayrı bir sentinel değer gerekiyordu. core/config.py'de: hem chat/retrieval.py
+# (makale_ara'nın dışlama filtresi) hem documents/service.py (embed ederken
+# domain etiketi) ortak kullanıyor - biri diğerine bağımlı olmasın diye.
+KISISEL_BELGE_DOMAIN_ISARETI = "__kisisel__"
+# test yorumu
+
+# test yorumu
+
+# test yorumu

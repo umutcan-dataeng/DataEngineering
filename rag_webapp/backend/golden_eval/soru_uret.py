@@ -14,7 +14,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config
+from core import config
 from golden_eval.retriever_runner import _PG_BAGLANTI
 from llama_index.llms.google_genai import GoogleGenAI
 

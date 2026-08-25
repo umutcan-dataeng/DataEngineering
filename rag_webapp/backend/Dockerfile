@@ -22,10 +22,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN python -c "from sentence_transformers import CrossEncoder; CrossEncoder('BAAI/bge-reranker-v2-m3')"
 
 COPY main.py .
-COPY tools.py .
-COPY config.py .
+COPY core/ core/
+COPY auth/ auth/
+COPY chat/ chat/
+COPY documents/ documents/
+COPY images/ images/
+COPY admin/ admin/
 COPY pytest.ini .
 COPY tests/ tests/
-COPY domain_schema.py .
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]

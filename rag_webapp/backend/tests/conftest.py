@@ -5,18 +5,6 @@ import pytest
 import psycopg2
 
 def _test_db_host_belirle() -> str:
-    """
-    Testler iki farklı ortamdan çalıştırılabilir:
-      1) Docker konteynerinin İÇİNDEN (docker compose exec) -> 'pgvector' hostname'i
-         Compose'un iç DNS'i sayesinde çözülür.
-      2) Windows/Mac host makineden doğrudan (pytest) -> 'pgvector' hiçbir şeye
-         çözülmez, host makine sadece dışa açılan portu (localhost:5433) görür.
-
-    /.dockerenv dosyası SADECE konteyner içinde var olur (Docker'ın kendi
-    işaretidir, biz koymadık). Bu yüzden host tahmini yerine gerçek ortamı
-    ölçüyoruz - TEST_DB_HOST env değişkeni varsa o her zaman önceliklidir,
-    yoksa otomatik algılama devreye girer.
-    """
     if os.getenv("TEST_DB_HOST"):
         return os.getenv("TEST_DB_HOST")
     return "pgvector" if os.path.exists("/.dockerenv") else "localhost"
@@ -25,8 +13,6 @@ def _test_db_host_belirle() -> str:
 def _test_db_port_belirle() -> int:
     if os.getenv("TEST_DB_PORT"):
         return int(os.getenv("TEST_DB_PORT"))
-    # Konteyner içinde iç port 5432, host'tan bakınca dışa açılan port 5433
-    # (bkz. docker-compose.yml: pgvector servisi "5433:5432")
     return 5432 if os.path.exists("/.dockerenv") else 5433
 
 
@@ -42,8 +28,8 @@ os.environ.setdefault("GEMINI_API_KEY", "test-key")
 os.environ.setdefault("DATABRICKS_HOST", "test.databricks.local")
 os.environ.setdefault("DATABRICKS_TOKEN", "test-token")
 
-import tools  # noqa: E402
-tools.PG_BAGLANTI = TEST_PG_BAGLANTI
+from core import db  # noqa: E402
+db.PG_BAGLANTI = TEST_PG_BAGLANTI
 
 SCHEMA_SQL = """
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -133,7 +119,8 @@ def _her_testten_once_temizle():
 
 @pytest.fixture
 def yeni_sohbet_id():
-    return tools.yeni_sohbet_olustur()
+    from chat import service as chat_service
+    return chat_service.yeni_sohbet_olustur()
 
 
 class SahteLLMYaniti:
@@ -157,34 +144,59 @@ def sahte_llm():
 
 
 @pytest.fixture(autouse=True)
-def _main_modulunu_sahte_yap(monkeypatch):
-    """tools.py'nin 'from main import ...' çağırdığı yerlerde gerçek main.py yerine
-    bu sahte modülü kullanmasını sağlar - gerçek Gemini bağlantısı hiç kurulmaz.
+def _core_llm_ve_vector_sahte_yap(monkeypatch):
+    """
+    ESKİ (main.py döneminde): sahte bir 'main' modülü enjekte edip
+    main.index / main.Settings veriyordu - tools.py'nin 'from main import ...'
+    satırları bunu görüyordu.
 
-    İSTİSNA: 'client' fixture'ı zaten gerçek main.py'yi import edip sys.modules'e
-    kaydetmişse (bunu 'app' attribute'unun varlığından anlıyoruz - sahte main'de
-    hiç yok), üzerine yazmıyoruz. Aksi halde client kullanan testlerin içinde
-    yapılan 'import main' çağrıları yanlışlıkla sahte modülü görür."""
-    mevcut = sys.modules.get("main")
-    if mevcut is not None and hasattr(mevcut, "app"):
+    YENİ: core/llm.py ve core/vector.py artık modülerleştirmenin gerçek
+    kaynağı. chat/retrieval.py, documents/service.py, images/service.py
+    hepsi 'from core.llm import Settings' / 'from core.vector import index'
+    yapıyor (fonksiyon-içi, R8 kuralı). Bu yüzden sahte modülleri artık
+    sys.modules['core.llm'] / sys.modules['core.vector'] anahtarlarına
+    enjekte ediyoruz.
+
+    İSTİSNA: 'client' fixture'ı zaten gerçek core.llm/core.vector'ı import
+    edip sys.modules'e kaydetmişse (bunu core.vector'da 'index' attribute'unun
+    gerçek bir VectorStoreIndex olup olmamasından değil, modülün zaten var
+    olmasından anlıyoruz), üzerine yazmıyoruz.
+    """
+    if "core.llm" in sys.modules and "core.vector" in sys.modules:
         return
 
-    sahte_main = types.ModuleType("main")
-    sahte_main.index = None
+    sahte_llm_mod = types.ModuleType("core.llm")
 
     class SahteSettings:
         llm = SahteLLM()
+        embed_model = None
 
-    sahte_main.Settings = SahteSettings
-    monkeypatch.setitem(sys.modules, "main", sahte_main)
+    async def _sahte_guvenli_llm_cagrisi(llm, prompt):
+        """core.llm._guvenli_llm_cagrisi'nin sahte karşılığı - gerçek Semaphore/
+        sleep olmadan, doğrudan llm.acomplete'i çağırıp string döner. Bazı
+        modüllerin (chat.tools, chat.service, documents.service, images.service)
+        ilk import edildiğinde zincirleme olarak bu isme ihtiyaç duyabilmesi
+        ihtimaline karşı sahte modül eksiksiz olsun diye eklendi."""
+        yanit = await llm.acomplete(prompt)
+        return str(yanit).strip()
+
+    sahte_llm_mod.Settings = SahteSettings
+    sahte_llm_mod.GEMINI_ESZAMANLI_LIMIT = None
+    sahte_llm_mod._guvenli_llm_cagrisi = _sahte_guvenli_llm_cagrisi
+
+    sahte_vector_mod = types.ModuleType("core.vector")
+    sahte_vector_mod.index = None
+    sahte_vector_mod.vector_store = None
+
+    monkeypatch.setitem(sys.modules, "core.llm", sahte_llm_mod)
+    monkeypatch.setitem(sys.modules, "core.vector", sahte_vector_mod)
 
 
 @pytest.fixture(scope="session")
 def client():
     """FastAPI TestClient - main.py'yi gerçek Gemini/Databricks/pgvector SDK'larına
     hiç çıkmadan import eder (heavy sınıflar import öncesi LlamaIndex'in resmi test
-    sınıflarıyla değiştirilir - bunlar BaseEmbedding/BaseLLM'den türediği için
-    LlamaIndex'in içindeki isinstance kontrollerini sorunsuz geçer)."""
+    sınıflarıyla değiştirilir)."""
     from fastapi.testclient import TestClient
     import llama_index.embeddings.google_genai as ggenai_embed_mod
     import llama_index.llms.google_genai as ggenai_llm_mod

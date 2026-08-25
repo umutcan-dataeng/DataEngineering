@@ -16,7 +16,7 @@ import psycopg2
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config
+from core import config
 
 from llama_index.core import VectorStoreIndex, Settings
 
@@ -54,15 +54,15 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 # için doğrudan import ediyoruz - kopya kod tutmuyoruz, ikisi senkron kalsın
 # diye. Dosyanın başındaki sys.path.insert zaten backend/ kökünü path'e
 # eklemişti, tools.py oradan görünür.
-import tools as _tools_modul
 
-from tools import (
-    _sparse_ara, _rrf_birlestir, _rerank_ile_sirala,
-    domain_hibrit_ayarini_getir, domain_rerank_ayarini_getir,
-    domain_esiklerini_yukle,
+
+from chat.retrieval import _sparse_ara, _rrf_birlestir, _rerank_ile_sirala
+from core.domains import (
+    domain_hibrit_ayarini_getir, domain_rerank_ayarini_getir, domain_esiklerini_yukle,
 )
+from core import db as _db_modul
+_db_modul.PG_BAGLANTI = _PG_BAGLANTI
 
-_tools_modul.PG_BAGLANTI = _PG_BAGLANTI
 
 # main.py'nin startup event'i domain_esiklerini_yukle()'yi çağırıp
 # _domain_hibrit_cache/_domain_esikleri_cache'i doldurur - bu script main.py'yi

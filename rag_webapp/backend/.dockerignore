@@ -7,3 +7,12 @@ tests/__pycache__/
 .git/
 .gitignore
 *.md
+
+# EKLENDİ: reranker model cache'i (~1.1GB) - yanlışlıkla host'ta oluşmuşsa
+# build context'e girip her seferinde Docker'a gönderilmesin diye
+.hf_cache/
+
+# EKLENDİ: pytest'in cache klasörünün İÇİNDEKİ dosyalar (lastfailed, nodeids
+# gibi) her test koşumunda değişiyor - .pytest_cache/ zaten yukarıda var ama
+# emin olmak için net yazalım, bazı durumlarda glob eşleşmesi kaçırabiliyor
+.pytest_cache

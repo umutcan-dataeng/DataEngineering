@@ -44,8 +44,8 @@ def test_gecersiz_token_401(client):
 
 
 def test_admin_giris_dogru_sifre_ve_korumali_endpointler(client, monkeypatch):
-    import main
-    monkeypatch.setattr(main, "ADMIN_PASSWORD", "gizli-sifre")
+    from admin import service as admin_service
+    monkeypatch.setattr(admin_service, "ADMIN_PASSWORD", "gizli-sifre")
 
     r = client.post("/admin/giris", json={"sifre": "gizli-sifre", "cihaz": "test", "konum": "test"})
     assert r.json()["basarili"] is True
@@ -59,8 +59,8 @@ def test_admin_giris_dogru_sifre_ve_korumali_endpointler(client, monkeypatch):
 
 
 def test_admin_ayarlar_kaydet_ve_getir(client, monkeypatch):
-    import main
-    monkeypatch.setattr(main, "ADMIN_PASSWORD", "gizli-sifre")
+    from admin import service as admin_service
+    monkeypatch.setattr(admin_service, "ADMIN_PASSWORD", "gizli-sifre")
     token = client.post("/admin/giris", json={"sifre": "gizli-sifre"}).json()["token"]
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -73,9 +73,9 @@ def test_admin_ayarlar_kaydet_ve_getir(client, monkeypatch):
 
 
 def test_mesaj_geri_bildirim(client):
-    import tools
+    from chat import service as chat_service
     conv_id = client.post("/sohbet").json()["conversation_id"]
-    mesaj_id = tools.mesaj_kaydet(conv_id, "assistant", "test cevap")
+    mesaj_id = chat_service.mesaj_kaydet(conv_id, "assistant", "test cevap")
 
     r = client.put(f"/mesaj/{mesaj_id}/geri-bildirim", json={"tip": "begeni"})
     assert r.json()["basarili"] is True
@@ -90,7 +90,7 @@ def test_dogrula_komutu_onceki_cevap_yoksa(client):
 
 
 def test_sor_stream_temel_akis(client, monkeypatch):
-    import main
+    from chat import service as chat_service
 
     class SahteHandler:
         async def stream_events(self):
@@ -106,7 +106,7 @@ def test_sor_stream_temel_akis(client, monkeypatch):
         def run(self, user_msg, chat_history):
             return SahteHandler()
 
-    monkeypatch.setattr(main, "agent_olustur", lambda kullanici_talimati=None: SahteAgent())
+    monkeypatch.setattr(chat_service, "agent_olustur", lambda kullanici_talimati=None: SahteAgent())
 
     conv_id = client.post("/sohbet").json()["conversation_id"]
     with client.stream("POST", "/sor-stream", json={"soru": "test", "gecmis": [], "conversation_id": conv_id}) as r:

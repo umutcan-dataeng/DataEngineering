@@ -2,7 +2,7 @@
 domain_schema.py birim testleri. DB/ağ yok, saf pydantic validasyonu.
 """
 import pytest
-from domain_schema import domains_yaml_dogrula, KaynakTuru
+from core.domain_schema import domains_yaml_dogrula, KaynakTuru
 
 
 GECERLI_VERI = {
