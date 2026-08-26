@@ -19,3 +19,7 @@ venv/
 rag_webapp/backend/.env
 Yeni Text Document.txt
 airflow-docker/dags/test_sorgu.py
+
+
+*cookie*.txt
+cookies*.txt
