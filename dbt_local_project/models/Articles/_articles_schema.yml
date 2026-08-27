@@ -17,7 +17,7 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ['rss_scrape', 'arxiv_api', 'pubmed_api']
+              values: ['rss_scrape', 'arxiv_api', 'pubmed_api', 'core_api']
       - name: doc_type
         tests:
           - not_null

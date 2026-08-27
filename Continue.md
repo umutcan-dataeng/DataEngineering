@@ -1101,3 +1101,40 @@ En dikkat çeken iki grup, ikisi de git'te takipli:
 Dizin ağacındaki backend bölümünü yeni paket yapısıyla değiştirdim; "Backend modül yapısı (Faz F2)" başlığı altında paket başına 1-2 cümlelik sorumluluk tablosu ekledim; Dockerfile'ın ne kopyaladığını anlatan satırı gerçek Dockerfile içeriğine göre düzelttim (golden_eval imaja girmiyor açıklaması korundu) ve .env bölümündeki config.py referanslarını core/config.py yaptım. Faz anlatımları, mimari kararlar, known issues, roadmap'e dokunmadım.
 
 Test notu hakkında bir düzeltme: "regresyon yok" notunu yazabilmek için testleri gerçekten koşturdum, ve sonuç birebir aynı çıkmadı — daha iyi çıktı. Host koşumu (canlı pgvector'a bağlı): 79 test toplandı (sayı değişmedi), 63 geçti / 6 başarısız / 10 hata. README'deki 2026-08-21 sayıları 61/8/10 idi. Yani hiçbir test gerilemedi, iki tanesi düzelmiş. Sizin talimatınız gereği mevcut sayıları değiştirmedim; notu "8 → 6" farkını açıkça söyleyecek şekilde yazdım, "birebir aynı" demedim. Konteyner içi koşum da aynı tabloyu verdi (45/6/10, test_metrics.py hariç 61 test).
+
+
+
+
+
+
+
+
+Elimdeki domain_example.yml sadece bir referans/taslak dosya, gerçek domains.yml'in production içeriğini göstermiyor (engineering'de tek kaynak — cs.SE — var, ama tip domain'i hiç yok bu örnekte; muhtemelen sen production'a ekstra kaynaklar eklemiştin). Doğru değişikliği önerebilmem için gerçek, güncel domains.yml içeriğini görmem lazım.
+
+En kolay yol: admin panelini aç → Ayarlar → Domains sekmesi → oradaki textarea'nın tam içeriğini kopyala, buraya yapıştır. (Ya da docker compose exec ile Databricks'e gitmeden, backend zaten ayakta olduğu için tarayıcıdan GET /admin/domains-config endpoint'ine admin cookie'nle istek atarsan da aynı içeriği görürsün.)
+
+Bunu görünce:
+
+Engineering için mevcut tek kaynağı (cs.SE) koruyup yanına elektrik-elektronik (eess.SP, eess.SY — sinyal işleme, sistem/kontrol), bilgisayar donanımı (cs.AR), robotik (cs.RO), malzeme/makine ile ilgili (cond-mat.mtrl-sci, physics.app-ph, physics.class-ph) gibi arXiv kategorilerinden yeni arxiv_api kaynakları ekleyeceğiz — her biri ayrı bir name/arxiv_category girişi olarak.
+Tıp için mevcut PubMed sorgusunu (hangi MeSH terimiyle sınırlı olduğunu görünce) genişletip kardiyoloji, nöroloji, onkoloji, ortopedi gibi başka yaygın uzmanlık alanlarını da kapsayan ek pubmed_api kaynakları ekleyeceğiz.
+
+Gerçek içeriği yapıştırınca, ESKİ/YENİ formatında tam domains.yml bloklarını çıkarırım — kalibre edilmiş esik/hibrit_kullan/rerank_kullan değerlerine dokunmadan, sadece sources listesini genişleterek (yeni kaynak eklemek, mevcut kalibrasyonu bozmaz, çünkü eşik/hibrit/rerank domain seviyesinde, kaynak seviyesinde değil).
+
+Kod modülerleştirme bitti. Faz 3 'e geçmeden önce dediğim gibi domain zenginleştirme yapmalıyız
+
+Anladım, devam edelim — ama az önce sorduğum gibi, doğru bir öneri yapabilmem için gerçek domains.yml içeriğini görmem gerekiyor (elimdeki sadece taslak/örnek dosya, production'daki engineering ve tip domain'lerinin tam kaynak listesini yansıtmıyor).
+
+Admin panelinden (Ayarlar → Domains sekmesi) textarea'daki tam içeriği kopyalayıp buraya yapıştırır mısın? Özellikle şunları görmem lazım:
+
+engineering domain'inin şu an kaç kaynağı var, her birinin arxiv_category'si ne
+tip domain'inin pubmed_sorgu'sunun tam MeSH ifadesi ne (senin "sadece göz" dediğin sınırlamanın tam olarak nasıl yazıldığını görmem lazım)
+esik/hibrit_kullan/rerank_kullan değerleri (bunlara dokunmayacağız ama mevcut hallerini bilmem lazım, yanlışlıkla değiştirmemek için)
+
+Yapıştırınca, hem engineering'i (elektrik-elektronik, bilgisayar donanımı, makine/malzeme, robotik gibi alanları ekleyerek) hem tıbbı (göz dışında kardiyoloji, nöroloji, onkoloji vb. gibi yaygın uzmanlıkları ekleyerek) genişleten tam ESKİ/YENİ domains.yml bloğunu çıkarırım.
+
+
+
+
+
+Dal taksonomisi — hangi dalları açacağız, kesin liste? (örn. yazılım, bilgisayar donanım, elektrik-elektronik, inşaat, makine, biyomedikal, malzeme...) arxiv_cs_se zaten "yazılım" ile örtüşüyor — CORE'dan da yazılım için veri çekersek aynı makale iki kaynaktan (arXiv + CORE) gelip link farklı ama içerik aynı olabilir; şu anki dedup link bazlı, bu durumda gerçek duplikasyon yakalanmaz. Bunu şimdilik bilinen bir sınırlama olarak not düşüp mü geçelim, yoksa DOI bazlı ikinci bir dedup katmanı mı ekleyelim (kapsam artışı, F3'ten sonraya bırakılabilir)?
+Dal bazlı eşik/hibrit kalibrasyonu — engineering domain'in tek esik: 0.5, hibrit_kullan: true, rerank_kullan: true değerini tüm dallara mı uygulayacağız (basit, ama biyomedikal ile yazılım'ın embedding dağılımı farklı olabilir), yoksa golden set'i dal bazında genişletip ileride ayrı ayrı mı ölçeceğiz (doğru ama F3 sonrası ek iş)? Ben başlangıç için tek eşik + tek domain, dal sadece filtre olarak öneriyorum — ölçüm yapmadan eşik ayrıştırmak kör atış olur.

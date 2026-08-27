@@ -28,8 +28,9 @@ class KaynakTuru(str, Enum):
     (Faz B2, B3) bu string'lerle if/elif yapacak.
     """
     RSS_SCRAPE = "rss_scrape"
-    ARXIV_API = "arxiv_api"      # Faz B1'de eklenecek
-    PUBMED_API = "pubmed_api"    # Faz E1'de eklenecek
+    ARXIV_API = "arxiv_api"      # Faz B1'de eklendi
+    PUBMED_API = "pubmed_api"    # Faz E1'de eklendi
+    CORE_API = "core_api"        # Faz F3+: dal bazlı mühendislik genişlemesi (06_fetch_core.py)
 
 
 class Source(BaseModel):
@@ -64,6 +65,20 @@ class Source(BaseModel):
                      "önerilir), örn. '\"Neurosurgery\"[Majr]'.",
     )
 
+    core_sorgu: Optional[str] = Field(
+        default=None,
+        description="core_api için ZORUNLU: CORE /search/works sorgu string'i, örn. "
+                     "'\"Civil Engineering\" OR \"Structural Engineering\"'.",
+    )
+
+    dal: Optional[str] = Field(
+        default=None,
+        description="Opsiyonel alt-dal etiketi (örn. 'yazilim', 'insaat', 'biyomedikal'). "
+                     "source_type'tan bağımsız, herhangi bir kaynağa eklenebilir; extra JSON'una "
+                     "yazılır ve makale_ara'da filtre parametresi olarak kullanılır. "
+                     "Belirtilmezse dal filtresi devre dışı kalır (geriye uyumlu, zorunlu değil).",
+    )
+
     @model_validator(mode="after")
     def kaynak_turune_gore_zorunlu_alanlar(self) -> "Source":
         """
@@ -83,6 +98,11 @@ class Source(BaseModel):
             raise ValueError(
                 f"Kaynak '{self.name}': type=pubmed_api iken pubmed_sorgu zorunludur "
                 f"(örn. '\"Neurosurgery\"[Majr]')."
+            )
+        if self.type == KaynakTuru.CORE_API and not self.core_sorgu:
+            raise ValueError(
+                f"Kaynak '{self.name}': type=core_api iken core_sorgu zorunludur "
+                f"(örn. '\"Civil Engineering\" OR \"Structural Engineering\"')."
             )
         return self
 
