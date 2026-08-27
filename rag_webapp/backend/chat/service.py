@@ -319,9 +319,20 @@ def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
 
     # E3: kullanıcı belirli bir domain SEÇTİYSE (D1'in hard filter'ı devrede),
     # o domain'e özel answer policy varsa ekle - şimdilik sadece tip.
+        # E3: kullanıcı belirli bir domain SEÇTİYSE (D1'in hard filter'ı devrede),
+    # o domain'e özel answer policy varsa ekle - şimdilik sadece tip.
     ek_policy = core_domains.domain_answer_policy_getir(core_state.aktif_domaini_getir())
     if ek_policy:
         cekirdek_kurallar = f"{cekirdek_kurallar}\n\n{ek_policy}"
+
+    # Mühendislik alt dalları: domain_baglam_metni_uret sadece domain
+    # SEÇİLMEDİĞİNDE (D2) çalışır. Kullanıcı D1 ile zaten "engineering"
+    # seçtiyse o fonksiyon None döner ve agent dal kodlarını hiçbir yerden
+    # öğrenemez - bu satır ek_policy (E3) ile AYNI enjeksiyon noktasından
+    # o boşluğu kapatıyor.
+    ek_dal_baglami = core_domains.domain_dal_baglam_metni_uret(core_state.aktif_domaini_getir())
+    if ek_dal_baglami:
+        cekirdek_kurallar = f"{cekirdek_kurallar}\n\n{ek_dal_baglami}"
 
     if kullanici_talimati:
         talimat = kullanici_talimati.strip()[:300]

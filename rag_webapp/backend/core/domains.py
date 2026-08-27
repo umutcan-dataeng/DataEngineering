@@ -67,6 +67,7 @@ DOMAINS_YML_YOLU = config.DOMAINS_YML_YOLU
 _domain_esikleri_cache: dict[str, float] = {}
 _domain_hibrit_cache: dict[str, bool] = {}
 _domain_rerank_cache: dict[str, bool] = {}
+_domain_dallari_cache: dict[str, list[str]] = {}  # domain adı -> o domain'deki benzersiz dal kodları
 _domain_baglam_cache: str | None = None  # D2: agent'a verilecek domain listesi metni
 _VARSAYILAN_ESIK = 0.5
 _VARSAYILAN_HIBRIT = False  # C1: bilinmeyen/yeni domain güvenli tarafa (dense-only) düşer
@@ -78,7 +79,7 @@ def domain_esiklerini_yukle():
     domains.yml'daki her domain için 'esik', 'hibrit_kullan' VE 'rerank_kullan'
     alanlarını okuyup bellekte tutar. Uygulama başlarken BİR KEZ çağrılır.
     """
-    global _domain_esikleri_cache, _domain_hibrit_cache, _domain_rerank_cache, _domain_baglam_cache
+    global _domain_esikleri_cache, _domain_hibrit_cache, _domain_rerank_cache, _domain_dallari_cache, _domain_baglam_cache
     try:
         icerik = domains_yaml_getir()
         veri = yaml.safe_load(icerik)
@@ -86,6 +87,13 @@ def domain_esiklerini_yukle():
         _domain_esikleri_cache = {d.name: d.esik for d in config_obj.domains}
         _domain_hibrit_cache = {d.name: d.hibrit_kullan for d in config_obj.domains}
         _domain_rerank_cache = {d.name: d.rerank_kullan for d in config_obj.domains}
+        # dal listesi SADECE alt-dalı olan domain'ler için doluyor (şimdilik
+        # yalnızca engineering) - domain_dal_baglam_metni_uret bunu okuyacak.
+        _domain_dallari_cache = {
+            d.name: sorted({s.dal for s in d.sources if s.dal})
+            for d in config_obj.domains
+            if any(s.dal for s in d.sources)
+        }
 
         # D2: agent'a verilecek domain bağlam metni de burada, AÇILIŞTA BİR KEZ
         # üretilip cache'leniyor - domain_baglam_metni_uret ARTIK Databricks'e
@@ -93,7 +101,11 @@ def domain_esiklerini_yukle():
         satirlar = []
         for d in config_obj.domains:
             kaynak_isimleri = ", ".join(s.name for s in d.sources)
-            satirlar.append(f"- \"{d.name}\" ({d.display_name}): kaynakları -> {kaynak_isimleri}")
+            satir = f"- \"{d.name}\" ({d.display_name}): kaynakları -> {kaynak_isimleri}"
+            dallar = _domain_dallari_cache.get(d.name)
+            if dallar:
+                satir += f" | alt dallar -> {', '.join(dallar)}"
+            satirlar.append(satir)
         _domain_baglam_cache = (
             "MEVCUT DOMAIN'LER (kullanıcı belirli bir alan seçmedi, sen karar vereceksin):\n"
             + "\n".join(satirlar)
@@ -101,18 +113,23 @@ def domain_esiklerini_yukle():
               "makale_sayisi çağırırken domain parametresini o domain'in adıyla (yukarıdaki "
               "tırnak içindeki isimle, örn. \"engineering\") doldur. Soru birden fazla domain'i "
               "ilgilendiriyorsa ya da hangi domain olduğu belirsizse, domain parametresini BOŞ "
-              "bırak (tüm domainlerde aransın)."
+              "bırak (tüm domainlerde aransın). Domain'in yanında 'alt dallar' listelenmişse ve "
+              "kullanıcının sorusu o dallardan birine özelse, makale_ara'nın dal parametresini "
+              "o listedeki kodla (aynen, örn. \"insaat\") doldur; aksi halde dal parametresini "
+              "BOŞ bırak."
         )
 
         print(f"[DOMAIN EŞİKLERİ] Yüklendi: {_domain_esikleri_cache}")
         print(f"[DOMAIN HİBRİT] Yüklendi: {_domain_hibrit_cache}")
         print(f"[DOMAIN RERANK] Yüklendi: {_domain_rerank_cache}")
+        print(f"[DOMAIN DALLARI] Yüklendi: {_domain_dallari_cache}")
         print(f"[DOMAIN BAĞLAMI] Üretildi ({len(config_obj.domains)} domain).")
     except Exception as e:
         print(f"[DOMAIN EŞİKLERİ] Yüklenemedi, varsayılan ({_VARSAYILAN_ESIK}) kullanılacak: {e}")
         _domain_esikleri_cache = {}
         _domain_hibrit_cache = {}
         _domain_rerank_cache = {}
+        _domain_dallari_cache = {}
         _domain_baglam_cache = None
 
 
@@ -145,6 +162,28 @@ def domain_rerank_ayarini_getir(domain: str = None) -> bool:
     if not domain:
         return _VARSAYILAN_RERANK
     return _domain_rerank_cache.get(domain, _VARSAYILAN_RERANK)
+
+
+def domain_dal_baglam_metni_uret(domain: str | None) -> str | None:
+    """
+    D1 hard-filter aktifken (kullanıcı zaten bir domain seçtiğinde)
+    domain_baglam_metni_uret HİÇBİR ŞEY üretmez (sadece domain SEÇİLMEDİĞİNDE
+    çalışır) - ama seçilen domain'in alt dalları varsa (şimdilik sadece
+    engineering), agent'ın makale_ara'nın dal parametresini doldurabilmesi
+    için hangi kodların geçerli olduğunu YİNE DE bilmesi gerekiyor. Bu
+    fonksiyon o boşluğu dolduruyor; TIP_ANSWER_POLICY'nin enjekte edildiği
+    NOKTADAN (agent_olustur, "kullanıcı domain SEÇTİYSE" dalı) çağrılır.
+    domain None ya da alt dalı yoksa None döner, hiçbir şey eklenmez.
+    """
+    dallar = _domain_dallari_cache.get(domain or "")
+    if not dallar:
+        return None
+    return (
+        f"\"{domain}\" domain'inin alt dalları: {', '.join(dallar)}. "
+        "Kullanıcının sorusu bu dallardan birine özelse, makale_ara'nın dal "
+        "parametresini o listedeki kodla (aynen) doldur; domain-geneli bir "
+        "soruysa dal parametresini BOŞ bırak."
+    )
 
 
 def databricks_dosya_oku(yol: str) -> str:

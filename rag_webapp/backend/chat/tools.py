@@ -235,6 +235,10 @@ tools = [
             "Kullanıcı bir KONU sorduğunda kullanılır (\"X hakkında ne var\", \"Y ile ilgili haber var mı\"). "
             "domain parametresi: sistem promptunda listelenen domain isimlerinden biri (varsa). "
             "source parametresi: o domain'in kaynak isimlerinden biri (sistem promptunda listelenir). "
+            "dal parametresi: mühendislik domain'inin ALT DALLARINDAN biri (sistem promptunda, "
+            "domain=\"engineering\" için varsa listelenir) - kullanıcı belirli bir mühendislik "
+            "dalını sorduğunda (örn. \"inşaat\", \"biyomedikal\", \"yazılım tarafı\") doldur, "
+            "aksi halde boş bırak; diğer domain'lerde anlamsızdır. "
             "Tarih veya sayı bazlı listeleme için DEĞİL, konu bazlı arama için kullanılır."
         ),
     ),
