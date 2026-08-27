@@ -679,6 +679,18 @@ with DAG(
         job_id=271129029187574,  # senin Databricks'ten alacağın ID
     )
 
+    fetch_core = DatabricksRunNowOperator(
+        task_id="fetch_core",
+        databricks_conn_id="databricks_default",
+        job_id=318706595698236,  # 06_fetch_core.py
+    )
+
+    core_fulltext_fallback = DatabricksRunNowOperator(
+        task_id="core_fulltext_fallback",
+        databricks_conn_id="databricks_default",
+        job_id=556416557336513,  # 07_core_fulltext_fallback.py
+    )
+
     run_dbt_models = BashOperator(
     task_id="run_dbt_models",
     bash_command=(
@@ -711,6 +723,15 @@ with DAG(
     # dbt hem RSS hem arXiv verisinin raw_articles'a yazılmış olmasını bekler
     # - bu yüzden run_dbt_models, fetch_articles VE arxiv_pdf_parse'ın ikisini
     # de bekliyor (RSS zaten hızlı biter, arXiv+PDF parse daha uzun sürer).
+        # fetch_articles (RSS), fetch_arxiv, fetch_pubmed ve fetch_core PARALEL
+    # başlar, birbirini beklemez. arxiv_pdf_parse SADECE fetch_arxiv'e,
+    # europepmc_fulltext_parse SADECE fetch_pubmed'e, core_fulltext_fallback
+    # SADECE fetch_core'a bağımlı (her biri kendi metadata adımının
+    # raw_articles'a yazılmış olmasını bekler).
+    # dbt TÜM kaynakların raw_articles'a yazılmış olmasını bekler - bu yüzden
+    # run_dbt_models, dört "son adım" task'ının hepsini bekliyor (RSS en
+    # hızlı biter, PDF/JATS/CORE-PDF parse'ları daha uzun sürer).
     fetch_arxiv >> arxiv_pdf_parse
     fetch_pubmed >> europepmc_fulltext_parse
-    [fetch_articles, arxiv_pdf_parse, europepmc_fulltext_parse] >> run_dbt_models >> run_dbt_tests >> generate_embeddings
+    fetch_core >> core_fulltext_fallback
+    [fetch_articles, arxiv_pdf_parse, europepmc_fulltext_parse, core_fulltext_fallback] >> run_dbt_models >> run_dbt_tests >> generate_embeddings
