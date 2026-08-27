@@ -87,7 +87,7 @@ def _extra_ayristir(meta: dict) -> dict:
         return {}
 
 
-def _sparse_ara(sorgu: str, top_k: int, domain: str = None, source: str = None) -> list:
+def _sparse_ara(sorgu: str, top_k: int, domain: str = None, source: str = None, dal: str = None) -> list:
     """
     C1: BM25 tabanlı (tsvector) arama. Dense (embedding) aramanın kaçırdığı
     özel isim/nadir terim eşleşmelerini yakalamak için var.
@@ -109,6 +109,9 @@ def _sparse_ara(sorgu: str, top_k: int, domain: str = None, source: str = None) 
     if source:
         sql += " AND metadata_->>'source' ILIKE %s"
         params.append(f"%{source}%")
+    if dal:
+        sql += " AND metadata_->>'dal' = %s"
+        params.append(dal)
 
     sql += " ORDER BY skor DESC LIMIT %s"
     params.append(top_k)
@@ -148,7 +151,7 @@ def _rrf_birlestir(
     return rrf_skorlari
 
 
-def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]:
+def makale_ara(sorgu: str, domain: str = None, source: str = None, dal: str = None) -> list[dict]:
     """
     Kullanıcı bir KONU sorduğunda kullanılır ("X hakkında ne var", "Y ile ilgili haber var mı").
     Tarih veya sayı bazlı listeleme için DEĞİL, konu bazlı arama için kullanılır.
@@ -162,6 +165,9 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
     sorgu: aranacak konu/soru (Türkçe veya İngilizce olabilir)
     domain: opsiyonel, belirli bir alana filtrelemek için (örn. "ai_tech")
     source: opsiyonel, belirli bir kaynağa filtrelemek için (örn. "techcrunch", "arstechnica")
+    dal: opsiyonel, mühendislik alt-dalına filtrelemek için (örn. "insaat",
+    "biyomedikal", "yazilim"). Şu an yalnızca domain="engineering"
+    makalelerinde doludur; diğer domain'lerde boş/None'dır.
     """
     from core.vector import index
     from llama_index.core.vector_stores.types import (
@@ -186,6 +192,8 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
     if source:
         filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
+    if dal:
+        filtreler.append(MetadataFilter(key="dal", value=dal, operator=FilterOperator.EQ))
 
     metadata_filters = MetadataFilters(filters=filtreler, condition=FilterCondition.AND)
 
@@ -209,7 +217,7 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
         ek_node_verileri = {}
         sparse_node_id_sirali = []
     else:
-        sparse_node_id_sirali = _sparse_ara(sorgu, top_k=RRF_ADAY_SAYISI, domain=domain, source=source)
+        sparse_node_id_sirali = _sparse_ara(sorgu, top_k=RRF_ADAY_SAYISI, domain=domain, source=source, dal=dal)
 
         if not dense_node_id_sirali and not sparse_node_id_sirali:
             print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} filtre_source={source} | "
@@ -284,6 +292,7 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
                 "published_at": meta.get("published_at"),
                 "domain": meta.get("domain"),
                 "source": meta.get("source"),
+                "dal": meta.get("dal"),
                 "icerik_ozeti": kanit_notu + node.text[:1500],
             })
         else:
@@ -317,6 +326,7 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None) -> list[dict]
                 "published_at": meta.get("published_at"),
                 "domain": meta.get("domain"),
                 "source": meta.get("source"),
+                "dal": meta.get("dal"),
                 "icerik_ozeti": kanit_notu + veri["text"][:1500],
             })
 

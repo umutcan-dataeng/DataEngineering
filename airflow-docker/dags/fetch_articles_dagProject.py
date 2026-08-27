@@ -65,6 +65,7 @@ def embed_ve_kaydet():
     import time
     import math
     import re
+    import json
     import psycopg2
     
     
@@ -124,7 +125,7 @@ def embed_ve_kaydet():
         FROM workspace.default.raw_articles
         WHERE full_text IS NOT NULL
             AND (published_ts >= current_date() - INTERVAL 30 DAYS
-                 OR source_type = 'pubmed_api')
+                 OR source_type IN ('pubmed_api', 'core_api'))
     """)
     makaleler = cursor.fetchall()
     cursor.close()
@@ -467,11 +468,23 @@ def embed_ve_kaydet():
             documents = []
             for (link, title, domain, source, published_ts, full_text,
                  source_type, doc_type, extra) in grup:
+                # dal (alt-dal etiketi, örn. 'insaat', 'biyomedikal') extra
+                # JSON'unun İÇİNDE geliyor (adapter'lar domains.yml'deki
+                # source.dal'ı oraya yazıyor). retrieval.py'de domain/source
+                # ile AYNI şekilde (top-level metadata + MetadataFilter)
+                # filtrelenebilsin diye burada extra'dan çıkarıp metadata'ya
+                # PROMOTE ediyoruz. extra bozuksa/yoksa sessizce None kalır -
+                # dal filtresiz makaleler mevcut davranışı korur (geriye uyumlu).
+                try:
+                    dal = (json.loads(extra) if extra else {}).get("dal")
+                except (json.JSONDecodeError, TypeError):
+                    dal = None
+
                 documents.append(Document(
                     text=(full_text or "").replace("\x00", ""),
                     metadata={
                         "link": link, "title": title, "domain": domain,
-                        "source": source, "published_at": str(published_ts),
+                        "source": source, "dal": dal, "published_at": str(published_ts),
                         "source_type": source_type, "doc_type": doc_type,
                         "extra": extra,
                         "content_hash": icerik_hash_hesapla((full_text or "").replace("\x00", "")),

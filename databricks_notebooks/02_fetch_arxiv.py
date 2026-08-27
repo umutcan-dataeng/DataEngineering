@@ -190,6 +190,7 @@ def fetch_arxiv_domain_articles(domain_config: dict) -> list[dict]:
                     "is_published": zenginlestirme["is_published"],
                     "venue": zenginlestirme["venue"],
                     "citation_count": zenginlestirme["citation_count"],
+                    "dal": source.get("dal"),  # domains.yml'deki alt-dal etiketi (örn. 'yazilim')
                 }),
             })
 
