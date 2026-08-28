@@ -688,7 +688,7 @@ with DAG(
     core_fulltext_fallback = DatabricksRunNowOperator(
         task_id="core_fulltext_fallback",
         databricks_conn_id="databricks_default",
-        job_id=556416557336513,  # 07_core_fulltext_fallback.py
+        job_id=1062887982509437,  # 07_core_fulltext_fallback.py
     )
 
     run_dbt_models = BashOperator(

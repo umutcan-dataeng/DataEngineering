@@ -39,7 +39,7 @@ if CORE_API_KEY:
 # istekte) yeterli olduğundan - arXiv/PubMed'deki gibi makale başına ayrı
 # zenginleştirme çağrısı YOK - kaynaklar arası 2.2sn bekleme fazlasıyla
 # güvenli tarafta kalır.
-BEKLEME_SANIYE = 2.2
+BEKLEME_SANIYE = 3.0
 
 
 def _core_istek(params: dict, max_deneme: int = 5) -> dict | None:
@@ -122,7 +122,12 @@ def _core_yazarlari_parse(work: dict) -> list[str]:
 # COMMAND ----------
 
 MIN_FULLTEXT_UZUNLUK = 500  # bundan kısa fullText, "gerçek tam metin" sayılmaz
-
+# Canlıda doğrulandı: anonim/key'siz erişimde CORE, fullText alanına gerçek
+# metin yerine bu sabit uyarı string'ini koyuyor. MIN_FULLTEXT_UZUNLUK zaten
+# bunu (36 karakter) örtük olarak eliyor, ama örtük davranışa güvenmek yerine
+# AÇIKÇA kontrol ediyoruz - hem okunabilirlik hem ileride CORE bu mesajın
+# metnini değiştirirse (uzunluk eşiği yine de güvenli tarafta kalır).
+CORE_FULLTEXT_KISITLI_MESAJI = "Not available for public API users."
 
 def fetch_core_domain_articles(domain_config: dict) -> list[dict]:
     """
@@ -150,7 +155,12 @@ def fetch_core_domain_articles(domain_config: dict) -> list[dict]:
             continue
 
         sonuclar = yanit.get("results", [])
-        print(f"[CORE] {len(sonuclar)} makale bulundu.")
+        kisitli_sayisi = sum(
+            1 for w in sonuclar if (w.get("fullText") or "").strip() == CORE_FULLTEXT_KISITLI_MESAJI
+        )
+        print(f"[CORE] {len(sonuclar)} makale bulundu "
+              f"({kisitli_sayisi} tanesinde fullText key kısıtlaması var - "
+              f"07_core_fulltext_fallback.py downloadUrl/sourceFulltextUrls ile deneyecek).")
 
         for work in sonuclar:
             core_id = work.get("id")
@@ -158,6 +168,8 @@ def fetch_core_domain_articles(domain_config: dict) -> list[dict]:
                 continue
 
             fulltext_ham = (work.get("fullText") or "").replace("\x00", "").strip()
+            if fulltext_ham == CORE_FULLTEXT_KISITLI_MESAJI:
+                fulltext_ham = ""  # key'siz erişim kısıtlaması - gerçek içerik değil
             fulltext_var_mi = len(fulltext_ham) >= MIN_FULLTEXT_UZUNLUK
             full_text = _referanslari_kes(fulltext_ham) if fulltext_var_mi else None
 
