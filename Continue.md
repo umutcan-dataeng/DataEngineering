@@ -9,7 +9,8 @@ Serving HTTP on :: port 5500 (http://[::]:5500/) ...
 "http://localhost:5500/index.html"
 
 
-
+PLfst2WDz89g4JokZjIEr0pibavTAmKw
+core apı
 
 Bu bir hata değil ama önemli bir sinyal — retrieval çalışıyor (filtre_domain=tip, geçen=8), pipeline doğru işliyor, ama sonuç kalitesi zayıf. Ve bu tanıdık bir durum: tam olarak engineering domain'inin B4'te yaşadığı sorunun aynısı.
 

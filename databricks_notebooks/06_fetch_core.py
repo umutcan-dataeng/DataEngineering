@@ -12,7 +12,7 @@
 # COMMAND ----------
 
 dbutils.widgets.text("core_api_key", "")
-CORE_API_KEY = dbutils.widgets.get("core_api_key")
+CORE_API_KEY = dbutils.widgets.get("PLfst2WDz89g4JokZjIEr0pibavTAmKw")
 
 # COMMAND ----------
 
