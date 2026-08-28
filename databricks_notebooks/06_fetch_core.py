@@ -129,21 +129,74 @@ MIN_FULLTEXT_UZUNLUK = 500  # bundan kısa fullText, "gerçek tam metin" sayılm
 # metnini değiştirirse (uzunluk eşiği yine de güvenli tarafta kalır).
 CORE_FULLTEXT_KISITLI_MESAJI = "Not available for public API users."
 
+def _core_sonuclari_makaleye_cevir(sonuclar: list, domain_name: str, source_adi: str, dal: str) -> list[dict]:
+    """
+    Tek bir search/works yanıtındaki 'results' listesini, raw_articles
+    sözleşmesine uygun makale dict'lerine çevirir. Hem ilk deneme hem de
+    gecikmeli tekrar deneme (aşağıdaki iki-geçişli döngü) bu fonksiyonu
+    çağırıyor - dönüşüm mantığı TEK yerde, tekrar edilmiyor.
+    """
+    makaleler = []
+    for work in sonuclar:
+        core_id = work.get("id")
+        if not core_id:
+            continue
+
+        fulltext_ham = (work.get("fullText") or "").replace("\x00", "").strip()
+        if fulltext_ham == CORE_FULLTEXT_KISITLI_MESAJI:
+            fulltext_ham = ""  # key'siz erişim kısıtlaması - gerçek içerik değil
+        fulltext_var_mi = len(fulltext_ham) >= MIN_FULLTEXT_UZUNLUK
+        full_text = _referanslari_kes(fulltext_ham) if fulltext_var_mi else None
+
+        makaleler.append({
+            "domain": domain_name,
+            "source": source_adi,
+            "title": (work.get("title") or "").strip(),
+            "link": f"https://core.ac.uk/works/{core_id}",
+            "published": _core_tarih_normalize(work),
+            "summary": (work.get("abstract") or "").strip() or None,
+            "full_text": full_text,
+            "source_type": "core_api",
+            "doc_type": "full_paper" if fulltext_var_mi else "abstract_only",
+            "extra": json.dumps({
+                "core_id": core_id,
+                "doi": work.get("doi"),
+                "authors": _core_yazarlari_parse(work),
+                "download_url": work.get("downloadUrl"),
+                "source_fulltext_urls": work.get("sourceFulltextUrls") or [],
+                "dal": dal,
+                "core_fulltext_kontrol_edildi": fulltext_var_mi,
+            }),
+        })
+    return makaleler
+
+
 def fetch_core_domain_articles(domain_config: dict) -> list[dict]:
     """
     01/02/04 ile AYNI çıktı sözleşmesi (domain, source, title, link,
     published, summary, full_text, source_type, doc_type, extra) - stg_articles
     hangi source_type geldiğini bilmeden aynı şekilde işleyebilsin diye.
+
+    İKİ GEÇİŞLİ (deferred retry) TASARIM: Canlıda gözlemlendi - domains.yml'de
+    SONRA gelen kaynaklar (ör. core_cevre, core_enerji), önceki kaynakların
+    biriktirdiği rate-limit baskısını yiyip 5 denemede de 429 alıp
+    ATLANIYORDU. Sonuç: liste sırasına bağlı SİSTEMATİK bir önyargı - hep
+    aynı dallar sığ kalırdı, kaynağın kendi kalitesiyle alakasız.
+    Çözüm: bir kaynak ilk geçişte başarısız olursa hemen pes etmek yerine
+    'basarisiz_kaynaklar'a not düşülüyor, TÜM liste bitince onlar TEKRAR
+    denenıyor - diğer kaynakları işlerken geçen doğal süre (~1-2 dakika),
+    ekstra bekleme eklemeden rate-limit penceresinin boşalmasına yetiyor.
     """
     domain_name = domain_config["name"]
     makaleler = []
+    basarisiz_kaynaklar = []
 
-    for source in domain_config["sources"]:
-        if source.get("type") != "core_api":
-            continue  # bu fonksiyon sadece core_api kaynaklarını işler
+    core_kaynaklari = [s for s in domain_config["sources"] if s.get("type") == "core_api"]
 
+    # --- 1. geçiş: tüm kaynakları sırayla dene ---
+    for source in core_kaynaklari:
         sorgu = source["core_sorgu"]
-        max_sonuc = min(source.get("max_sonuc", 20), 100)  # CORE tek sayfada en fazla 100 verir
+        max_sonuc = min(source.get("max_sonuc", 20), 100)
         dal = source.get("dal")
 
         print(f"[CORE] '{sorgu}' için aranıyor (max {max_sonuc}, dal={dal})...")
@@ -151,7 +204,9 @@ def fetch_core_domain_articles(domain_config: dict) -> list[dict]:
         time.sleep(BEKLEME_SANIYE)
 
         if not yanit:
-            print(f"  [CORE] '{source['name']}' için sonuç alınamadı, atlanıyor.")
+            print(f"  [CORE] '{source['name']}' 1. geçişte başarısız - "
+                  f"liste sonunda TEKRAR denenecek (deferred retry).")
+            basarisiz_kaynaklar.append(source)
             continue
 
         sonuclar = yanit.get("results", [])
@@ -161,44 +216,32 @@ def fetch_core_domain_articles(domain_config: dict) -> list[dict]:
         print(f"[CORE] {len(sonuclar)} makale bulundu "
               f"({kisitli_sayisi} tanesinde fullText key kısıtlaması var - "
               f"07_core_fulltext_fallback.py downloadUrl/sourceFulltextUrls ile deneyecek).")
+        makaleler.extend(_core_sonuclari_makaleye_cevir(sonuclar, domain_name, source["name"], dal))
 
-        for work in sonuclar:
-            core_id = work.get("id")
-            if not core_id:
+    # --- 2. geçiş: SADECE 1. geçişte başarısız olanlar, bir kez daha ---
+    if basarisiz_kaynaklar:
+        print(f"\n[CORE] Gecikmeli tekrar deneme: {len(basarisiz_kaynaklar)} kaynak "
+              f"({', '.join(s['name'] for s in basarisiz_kaynaklar)})")
+        for source in basarisiz_kaynaklar:
+            sorgu = source["core_sorgu"]
+            max_sonuc = min(source.get("max_sonuc", 20), 100)
+            dal = source.get("dal")
+
+            print(f"[CORE] (gecikmeli) '{sorgu}' için tekrar aranıyor (max {max_sonuc}, dal={dal})...")
+            yanit = _core_istek({"q": sorgu, "limit": max_sonuc})
+            time.sleep(BEKLEME_SANIYE)
+
+            if not yanit:
+                print(f"  [CORE] '{source['name']}' gecikmeli denemede de başarısız - "
+                      f"bu çalıştırmada ATLANIYOR (bir sonraki DAG/manuel çalıştırmada tekrar denenecek).")
                 continue
 
-            fulltext_ham = (work.get("fullText") or "").replace("\x00", "").strip()
-            if fulltext_ham == CORE_FULLTEXT_KISITLI_MESAJI:
-                fulltext_ham = ""  # key'siz erişim kısıtlaması - gerçek içerik değil
-            fulltext_var_mi = len(fulltext_ham) >= MIN_FULLTEXT_UZUNLUK
-            full_text = _referanslari_kes(fulltext_ham) if fulltext_var_mi else None
-
-            makaleler.append({
-                "domain": domain_name,
-                "source": source["name"],
-                "title": (work.get("title") or "").strip(),
-                # CORE work id'si stabil ve benzersiz - arXiv'in arxiv_id'si,
-                # PubMed'in pmid link'i gibi bu da doğrudan link/dedup anahtarı.
-                "link": f"https://core.ac.uk/works/{core_id}",
-                "published": _core_tarih_normalize(work),
-                "summary": (work.get("abstract") or "").strip() or None,
-                "full_text": full_text,
-                "source_type": "core_api",
-                # fullText search anında zaten yeterince uzunsa direkt full_paper -
-                # 07_core_fulltext_fallback.py'nin gereksiz yere tekrar denemesine gerek yok.
-                "doc_type": "full_paper" if fulltext_var_mi else "abstract_only",
-                "extra": json.dumps({
-                    "core_id": core_id,
-                    "doi": work.get("doi"),
-                    "authors": _core_yazarlari_parse(work),
-                    "download_url": work.get("downloadUrl"),
-                    "source_fulltext_urls": work.get("sourceFulltextUrls") or [],
-                    "dal": dal,
-                    # 07'nin idempotency bayrağı: fullText search anında zaten
-                    # bulunduysa fallback'in tekrar denemesine gerek yok.
-                    "core_fulltext_kontrol_edildi": fulltext_var_mi,
-                }),
-            })
+            sonuclar = yanit.get("results", [])
+            kisitli_sayisi = sum(
+                1 for w in sonuclar if (w.get("fullText") or "").strip() == CORE_FULLTEXT_KISITLI_MESAJI
+            )
+            print(f"[CORE] (gecikmeli) {len(sonuclar)} makale bulundu ({kisitli_sayisi} kısıtlı fullText).")
+            makaleler.extend(_core_sonuclari_makaleye_cevir(sonuclar, domain_name, source["name"], dal))
 
     return makaleler
 
