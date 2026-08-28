@@ -679,17 +679,7 @@ with DAG(
         job_id=271129029187574,  # senin Databricks'ten alacağın ID
     )
 
-    fetch_core = DatabricksRunNowOperator(
-        task_id="fetch_core",
-        databricks_conn_id="databricks_default",
-        job_id=318706595698236,  # 06_fetch_core.py
-    )
 
-    core_fulltext_fallback = DatabricksRunNowOperator(
-        task_id="core_fulltext_fallback",
-        databricks_conn_id="databricks_default",
-        job_id=1062887982509437,  # 07_core_fulltext_fallback.py
-    )
 
     run_dbt_models = BashOperator(
     task_id="run_dbt_models",
@@ -733,5 +723,4 @@ with DAG(
     # hızlı biter, PDF/JATS/CORE-PDF parse'ları daha uzun sürer).
     fetch_arxiv >> arxiv_pdf_parse
     fetch_pubmed >> europepmc_fulltext_parse
-    fetch_core >> core_fulltext_fallback
-    [fetch_articles, arxiv_pdf_parse, europepmc_fulltext_parse, core_fulltext_fallback] >> run_dbt_models >> run_dbt_tests >> generate_embeddings
+    [fetch_articles, arxiv_pdf_parse, europepmc_fulltext_parse] >> run_dbt_models >> run_dbt_tests >> generate_embeddings

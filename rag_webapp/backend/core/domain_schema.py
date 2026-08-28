@@ -27,10 +27,13 @@ class KaynakTuru(str, Enum):
     İngilizce değerler kasıtlı: ingestion kodundaki dallanma mantığı
     (Faz B2, B3) bu string'lerle if/elif yapacak.
     """
-    RSS_SCRAPE = "rss_scrape"
-    ARXIV_API = "arxiv_api"      # Faz B1'de eklendi
-    PUBMED_API = "pubmed_api"    # Faz E1'de eklendi
-    CORE_API = "core_api"        # Faz F3+: dal bazlı mühendislik genişlemesi (06_fetch_core.py)
+    ARXIV_API = "arxiv_api"          # Faz B1'de eklendi
+    PUBMED_API = "pubmed_api"        # Faz E1'de eklendi
+    OPENALEX_API = "openalex_api"    # Şu an domains.yml'de KULLANILMIYOR - CORE denemesi
+                                      # geri alındı (kendi dosya deposu güvenilmezdi, %95+ 404).
+                                      # OpenAlex ölçüldü, çalışan bir yöntem olduğu doğrulandı
+                                      # (bkz. Roadmap v2, Ek A) - talep-güdümlü bir backlog
+                                      # kararı olarak enum'da bekletiliyor, aktif değil.
 
 
 class Source(BaseModel):
@@ -65,10 +68,11 @@ class Source(BaseModel):
                      "önerilir), örn. '\"Neurosurgery\"[Majr]'.",
     )
 
-    core_sorgu: Optional[str] = Field(
+    openalex_topic_id: Optional[str] = Field(
         default=None,
-        description="core_api için ZORUNLU: CORE /search/works sorgu string'i, örn. "
-                     "'\"Civil Engineering\" OR \"Structural Engineering\"'.",
+        description="openalex_api için ZORUNLU (şu an domains.yml'de aktif kullanımı yok - "
+                     "bkz. Roadmap v2 Ek A). OpenAlex primary_topic.id kodu/kodları, virgülle "
+                     "ayrılmış, örn. 'T14446' ya da 'T13045,T13290'.",
     )
 
     dal: Optional[str] = Field(
@@ -99,13 +103,12 @@ class Source(BaseModel):
                 f"Kaynak '{self.name}': type=pubmed_api iken pubmed_sorgu zorunludur "
                 f"(örn. '\"Neurosurgery\"[Majr]')."
             )
-        if self.type == KaynakTuru.CORE_API and not self.core_sorgu:
+        if self.type == KaynakTuru.OPENALEX_API and not self.openalex_topic_id:
             raise ValueError(
-                f"Kaynak '{self.name}': type=core_api iken core_sorgu zorunludur "
-                f"(örn. '\"Civil Engineering\" OR \"Structural Engineering\"')."
+                f"Kaynak '{self.name}': type=openalex_api iken openalex_topic_id zorunludur "
+                f"(örn. 'T14446' ya da 'T13045,T13290')."
             )
         return self
-
 
 class Domain(BaseModel):
     name: str = Field(..., min_length=1, description="Domain kodu, örn. 'ai_tech'")
