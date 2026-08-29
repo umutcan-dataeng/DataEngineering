@@ -173,8 +173,16 @@ def main():
                     if not sorular.get(tip):
                         continue
                     sayac += 1
+                    # Domain önekiyle üretiliyor - birden fazla domain'in golden
+                    # set'i birleştirildiğinde (bkz. golden_set.jsonl) ID çakışması
+                    # ve dolayısıyla eval_embed cache karışması YAŞANMASIN diye.
+                    # Domain kodu üç harfe kısaltılıyor (ai_tech->at, tip->tip,
+                    # engineering->eng) - yeni bir domain eklenirse bu haritaya
+                    # bir satır eklemek yeterli.
+                    domain_onekleri = {"ai_tech": "at", "engineering": "eng", "tip": "tip"}
+                    onek = domain_onekleri.get(m["domain"], m["domain"][:3])
                     kayit = {
-                        "id": f"q{sayac:03d}",
+                        "id": f"{onek}_q{sayac:03d}",
                         "soru": sorular[tip],
                         "beklenen_linkler": [m["link"]],
                         "tip": tip,

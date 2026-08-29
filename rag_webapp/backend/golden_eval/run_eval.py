@@ -111,6 +111,9 @@ def main():
                    help="C2: 'kapali' = rerank yok (varsayılan), 'acik' = tüm sorularda ZORLA "
                         "cross-encoder rerank, 'otomatik' = domains.yml'deki rerank_kullan "
                         "bayrağına göre domain başına karar.")
+    p.add_argument("--hyde", action="store_true",
+                   help="Deneysel: dense embedding'i hipotetik-cevap (HyDE) üzerinden üretir. "
+                        "domains.yml'de bir bayrağı YOK, sadece A/B test için CLI'dan açılır.")
     p.add_argument("--gate", type=float, default=None,
                    help=f"{ANA_METRIK} bu değerin altındaysa exit code 1")
     p.add_argument("--detay", action="store_true", help="Başarısız soruları listele")
@@ -126,6 +129,7 @@ def main():
         domain_filtresi_uygula=not args.domain_filtresiz,
         hibrit=_hibrit_map[args.hibrit_mod],
         rerank=_rerank_map[args.rerank_mod],
+        hyde=args.hyde,
     )
     tip_bazli, ozet = rapor_uret(sonuclar)
 
@@ -166,6 +170,7 @@ def main():
             "otomatik": "otomatik (domains.yml rerank_kullan bayrağına göre domain başına)",
         }[args.rerank_mod],
         "golden_set_soru_sayisi": len(kayitlar),
+        "hyde": args.hyde,
     }
 
     if args.baseline_kaydet:

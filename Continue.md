@@ -93,6 +93,9 @@ Query ve retrieval mekanizmasını iyileştirmek.!!!
 ![alt text](image-11.png)
 ![alt text](image-12.png)
 ![alt text](image-13.png)
+![alt text](image-14.png)
+![alt text](image-15.png)
+![alt text](image-16.png)
 
 Sırada: C2.5 — retriever_runner.py'yi rerank'a uydurmak
 

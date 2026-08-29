@@ -56,7 +56,7 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 # eklemişti, tools.py oradan görünür.
 
 
-from chat.retrieval import _sparse_ara, _rrf_birlestir, _rerank_ile_sirala
+from chat.retrieval import _sparse_ara, _rrf_birlestir, _rerank_ile_sirala, RERANK_ESIK
 from core.domains import (
     domain_hibrit_ayarini_getir, domain_rerank_ayarini_getir, domain_esiklerini_yukle,
 )
@@ -142,6 +142,35 @@ def soru_embed(soru_id: str, soru: str) -> list[float]:
     return vektor
 
 
+
+_hyde_llm = None
+
+
+def _hyde_hipotetik_cevap_uret(soru: str) -> str:
+    """
+    HyDE (Gao et al., 2022): sorunun kendi embedding'i yerine, LLM'in ürettiği
+    HİPOTETİK bir cevabın embedding'i kullanılır. Amaç soru-cümlesi ile
+    cevap-paragrafı arasındaki biçim farkını kapatmak - embedding modelleri
+    genelde "cevaba benzer metin" ile "gerçek cevap" arasında, "soru" ile
+    "gerçek cevap" arasındakinden daha güçlü bir benzerlik sinyali üretiyor.
+
+    Cevabın DOĞRU olması ÖNEMLİ DEĞİL (orijinal makalenin kendi vurgusu) -
+    önemli olan biçim/terminoloji benzerliği. temperature=0.3 (0 değil) bilerek
+    seçildi - modelin "bilmiyorum" deyip kısa geçmesini önlemek için hafif
+    çeşitlilik veriyor.
+    """
+    from llama_index.llms.google_genai import GoogleGenAI
+    global _hyde_llm
+    if _hyde_llm is None:
+        _hyde_llm = GoogleGenAI(model=config.GEMINI_MODEL, api_key=config.GEMINI_API_KEY, temperature=0.3)
+    prompt = (
+        "Aşağıdaki soruya, bu konuda bir akademik makale ya da haber metninde "
+        "geçebilecek şekilde, bilgilendirici bir paragraf yaz (2-4 cümle). "
+        "Cevabın kesin doğru olması gerekmiyor, önemli olan gerçek bir kaynak "
+        "metninin biçimine ve terminolojisine benzemesi.\n\nSoru: " + soru
+    )
+    return str(_hyde_llm.complete(prompt)).strip()
+
 # --- Retrieval ---
 
 def retrieve_et(
@@ -149,10 +178,12 @@ def retrieve_et(
     soru: str,
     domain: str = None,
     source: str = None,
+    dal: str = None,
     top_k: int = 10,
     esik: float = 0.5,
     hibrit: bool | None = False,
     rerank: bool | None = False,
+    hyde: bool = False,
     rrf_aday_sayisi: int = 20,
 ) -> tuple[list[str], list[float]]:
     """
@@ -181,12 +212,19 @@ def retrieve_et(
         filtreler.append(MetadataFilter(key="domain", value=domain, operator=FilterOperator.EQ))
     if source:
         filtreler.append(MetadataFilter(key="source", value=source, operator=FilterOperator.CONTAINS))
+    if dal:
+        filtreler.append(MetadataFilter(key="dal", value=dal, operator=FilterOperator.EQ))
     metadata_filters = (
         MetadataFilters(filters=filtreler, condition=FilterCondition.AND)
         if filtreler else None
     )
 
-    bundle = QueryBundle(query_str=soru, embedding=soru_embed(soru_id, soru))
+        # HyDE aktifse dense embedding hipotetik cevaptan üretilir, ama sparse/BM25
+    # arama (_sparse_ara) hâlâ ORİJİNAL soru metnini kullanır - HyDE sadece
+    # dense tarafı etkiler, RRF birleşimi bozulmaz.
+    embed_metni = _hyde_hipotetik_cevap_uret(soru) if hyde else soru
+    embed_cache_id = f"{soru_id}:hyde" if hyde else soru_id
+    bundle = QueryBundle(query_str=soru, embedding=soru_embed(embed_cache_id, embed_metni))
     aday_sayisi = rrf_aday_sayisi if (hibrit or rerank) else top_k
 
     retriever = _index.as_retriever(similarity_top_k=aday_sayisi, filters=metadata_filters)
@@ -206,8 +244,7 @@ def retrieve_et(
         ek_node_verileri = {}
     else:
         # --- Hibrit aday havuzu (C1) ---
-        sparse_node_id_sirali = _sparse_ara(soru, top_k=rrf_aday_sayisi, domain=domain, source=source)
-
+        sparse_node_id_sirali = _sparse_ara(soru, top_k=rrf_aday_sayisi, domain=domain, source=source, dal=dal)
         if not dense_node_id_sirali and not sparse_node_id_sirali:
             return [], []
 
@@ -248,8 +285,6 @@ def retrieve_et(
             if a["node_id"] in ek_node_verileri:
                 ek_node_verileri[a["node_id"]]["rerank_skoru"] = a["rerank_skoru"]
 
-    # tools.py'deki makale_ara ile AYNI değer - senkron kalmalı.
-    RERANK_ESIK = 0.3
 
     linkler, skorlar = [], []
     for node_id in rrf_sirali_id_ler[:top_k]:
@@ -301,6 +336,7 @@ def golden_set_kostur(
     domain_filtresi_uygula: bool = True,
     hibrit: bool | None = False,
     rerank: bool | None = False,
+    hyde: bool = False,
 ) -> list[dict]:
     """
     Her soruyu retrieve edip sonucu metrics.py'nin beklediği şekle getirir.
@@ -320,10 +356,12 @@ def golden_set_kostur(
             soru_id=kayit["id"],
             soru=kayit["soru"],
             domain=(kayit.get("domain") if domain_filtresi_uygula else None),
+            dal=(kayit.get("dal") if domain_filtresi_uygula else None),
             top_k=top_k,
             esik=esik,
             hibrit=hibrit,
             rerank=rerank,
+            hyde=hyde,
         )
         sonuclar.append({
             "id": kayit["id"],

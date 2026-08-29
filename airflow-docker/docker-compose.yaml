@@ -112,6 +112,14 @@ services:
   rag-backend:
     build:
       context: ../rag_webapp/backend
+      args:
+        # Faz C-revize / GPU geçişi: yerel geliştirme makinesi (RTX 3050,
+        # WSL2 GPU pass-through doğrulandı) için CUDA'lı torch kuruluyor.
+        # Hetzner'e deploy ederken (Faz G7) bu satır ya SİLİNMELİ ya da
+        # "cpu" yapılmalı - production VPS'te GPU yok, "cuda" değeriyle
+        # deploy edilirse torch GPU arar, bulamaz, CPU'ya sessizce düşer
+        # (kod bunu zaten destekliyor) ama gereksiz büyük bir image indirir.
+        TORCH_VARIANT: cuda
     ports:
       - "8001:8001"
     env_file:
@@ -126,6 +134,17 @@ services:
       retries: 5
       start_period: 15s
     restart: unless-stopped
+    # GPU rezervasyonu - docker run --gpus all ile doğruladığımız pass-through'un
+    # docker compose tarafından da kullanılabilmesi için. Bu alan Compose
+    # Specification'ın bir parçası, Swarm GEREKTİRMİYOR - modern Docker
+    # Desktop (WSL2 backend) `docker compose up` ile de destekliyor.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
   postgres:
     image: postgres:16
     environment:

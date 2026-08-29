@@ -28,8 +28,13 @@ def _tsquery_or_olustur(sorgu: str) -> str | None:
         return None
     return " | ".join(kelimeler)
 
+# Faz C-revize: golden_eval/retriever_runner.py (eval harness) bu sabiti
+# import ediyor - production ile eval'in AYNI eşiği kullanması gerekiyor,
+# iki ayrı dosyada kopya tanımlı kalırsa biri değişip diğeri unutulabilirdi.
+RERANK_ESIK = 0.3
 
 _reranker = None
+
 
 
 def _reranker_yukle():
@@ -38,12 +43,19 @@ def _reranker_yukle():
     tutar - tıpkı Settings.embed_model gibi tekrar tekrar yüklenmesin diye.
     Modül import edilir edilmez yüklenmiyor: pytest gibi context'lerde
     chat.retrieval import edilince gereksiz 1.1GB model yüklenmesin.
+
+    device: CrossEncoder(device=None) zaten torch.cuda.is_available()'a göre
+    OTOMATİK seçim yapıyor - burada elle kontrol edip LOGLUYORUZ ki hangi
+    device'ta çalıştığı production log'larında tahmin değil, gözle görülür
+    olsun (Faz C-revize'de CPU'da ~1dk/soru gecikme ölçülmüştü).
     """
     global _reranker
     if _reranker is None:
+        import torch
         from sentence_transformers import CrossEncoder
-        print("[RERANKER] bge-reranker-v2-m3 yükleniyor...")
-        _reranker = CrossEncoder("BAAI/bge-reranker-v2-m3", max_length=512)
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"[RERANKER] bge-reranker-v2-m3 yükleniyor (device={device})...")
+        _reranker = CrossEncoder("BAAI/bge-reranker-v2-m3", max_length=512, device=device)
         print("[RERANKER] Yüklendi.")
     return _reranker
 
@@ -199,7 +211,8 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None, dal: str = No
 
     TOP_K = 8
     RRF_ADAY_SAYISI = 20
-    RERANK_ESIK = 0.3
+    # RERANK_ESIK artık modül seviyesinde tanımlı (dosyanın başında) - burada
+    # tekrar tanımlanmıyor, Python scoping ile fonksiyon içinden görünür.
 
     # C1 kalibrasyonu: hibrit HER domain'de iyileşme getirmiyor. Karar artık
     # domains.yml'deki hibrit_kullan bayrağından okunuyor - domain

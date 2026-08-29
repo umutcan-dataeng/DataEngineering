@@ -27,13 +27,11 @@ class KaynakTuru(str, Enum):
     İngilizce değerler kasıtlı: ingestion kodundaki dallanma mantığı
     (Faz B2, B3) bu string'lerle if/elif yapacak.
     """
+    RSS_SCRAPE = "rss_scrape"        # başlangıçtan beri var - CORE temizliğinde
+                                      # yanlışlıkla silinmişti, geri eklendi
     ARXIV_API = "arxiv_api"          # Faz B1'de eklendi
     PUBMED_API = "pubmed_api"        # Faz E1'de eklendi
     OPENALEX_API = "openalex_api"    # Şu an domains.yml'de KULLANILMIYOR - CORE denemesi
-                                      # geri alındı (kendi dosya deposu güvenilmezdi, %95+ 404).
-                                      # OpenAlex ölçüldü, çalışan bir yöntem olduğu doğrulandı
-                                      # (bkz. Roadmap v2, Ek A) - talep-güdümlü bir backlog
-                                      # kararı olarak enum'da bekletiliyor, aktif değil.
 
 
 class Source(BaseModel):
