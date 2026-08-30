@@ -1,4 +1,6 @@
 import json
+import logging
+
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -18,6 +20,7 @@ from core import usage as core_usage
 
 router = APIRouter()
 KULLANICI_GUNLUK_SORU_LIMITI = config.KULLANICI_GUNLUK_SORU_LIMITI
+_logger = logging.getLogger(__name__)
 
 
 @router.get("/domainler")
@@ -113,7 +116,7 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(auth_service.kullan
 
     async for event in handler.stream_events():
         if isinstance(event, ToolCallResult):
-            print(f"[TOOL ÇAĞRILDI] {event.tool_name} | argümanlar: {event.tool_kwargs}")
+            _logger.info("tool_çağrıldı=%s argümanlar=%s", event.tool_name, event.tool_kwargs)
             kullanilan_toollar.append(event.tool_name)
             tool_output = event.tool_output.raw_output
 
@@ -121,8 +124,9 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(auth_service.kullan
                 for item in tool_output:
                     if isinstance(item, dict) and item.get("link"):
                         kaynaklar[item["link"]] = item.get("title")
-                        if item.get("icerik"):
-                            baglam_parcalari.append(f"[{item.get('title')}]\n{item['icerik']}")
+                        icerik = item.get("icerik_ozeti") or item.get("icerik")
+                        if icerik:
+                            baglam_parcalari.append(f"[{item.get('title')}]\n{icerik}")
 
             elif isinstance(tool_output, dict) and "kaynaklar" in tool_output:
                 for item in tool_output["kaynaklar"]:
@@ -199,6 +203,27 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
     if conversation_id and not chat_service.sohbet_sahibi_mi(conversation_id, oturum["kullanici_id"]):
         raise HTTPException(status_code=403, detail="Bu sohbete erişim yetkiniz yok.")
 
+    # DÜZELTME (C-revize/C-R1): "doğrula" komutu /sor'da vardı ama /sor-stream'e
+    # HİÇ taşınmamıştı (modülerleştirme sırasında unutulmuş) - frontend artık
+    # /sor-stream'i kullandığı için bu özellik pratikte ÇALIŞMIYORDU. /sor'daki
+    # AYNI davranış (kullanıcı mesajı KAYDEDİLMEZ, agent hiç çalışmaz, sadece
+    # sadakat_kontrolu tetiklenir) burada da, akışın EN BAŞINDA (mesaj_kaydet'ten
+    # ÖNCE) uygulanıyor - /sor ile birebir aynı sıra.
+    if soru.lower() == chat_service.DOGRULA_KOMUTU:
+        async def dogrula_uretici():
+            from core.llm import Settings
+            onceki_cevap = core_state.sohbet_cevap_deposu.get(conversation_id, "")
+            if not onceki_cevap:
+                yield sse({"tip": "final", "cevap": "Doğrulanacak önceki bir cevap bulunamadı.", "kaynaklar": [], "kullanilan_toollar": []})
+                return
+            baglam = "\n\n".join(core_state.sohbet_baglam_deposu.get(conversation_id, []))
+            sonuc = await chat_service.sadakat_kontrolu(onceki_cevap, baglam, Settings.llm)
+            core_usage.gunluk_kullanim_arttir(1)
+            core_usage.kullanici_kota_arttir(oturum["kullanici_id"])
+            yield sse({"tip": "final", "cevap": f"🔍 Doğrulama sonucu:\n\n{sonuc}", "kaynaklar": [], "kullanilan_toollar": []})
+
+        return StreamingResponse(dogrula_uretici(), media_type="text/event-stream")
+
     kullanici_mesaj_id = None
     if conversation_id:
         kullanici_mesaj_id = chat_service.mesaj_kaydet(conversation_id, "user", soru)
@@ -236,7 +261,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
                     yield sse({"tip": "tool_start", "tool": event.tool_name})
 
                 elif isinstance(event, ToolCallResult):
-                    print(f"[TOOL ÇAĞRILDI] {event.tool_name} | argümanlar: {event.tool_kwargs}")
+                    _logger.info("tool_çağrıldı=%s argümanlar=%s", event.tool_name, event.tool_kwargs)
                     kullanilan_toollar.append(event.tool_name)
                     yield sse({"tip": "tool_end", "tool": event.tool_name})
 
@@ -245,8 +270,9 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
                         for item in tool_output:
                             if isinstance(item, dict) and item.get("link"):
                                 kaynaklar[item["link"]] = item.get("title")
-                                if item.get("icerik"):
-                                    baglam_parcalari.append(f"[{item.get('title')}]\n{item['icerik']}")
+                                icerik = item.get("icerik_ozeti") or item.get("icerik")
+                                if icerik:
+                                    baglam_parcalari.append(f"[{item.get('title')}]\n{icerik}")
                     elif isinstance(tool_output, dict) and "kaynaklar" in tool_output:
                         for item in tool_output["kaynaklar"]:
                             if item.get("link"):
@@ -319,7 +345,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
                 kullanici_mesaji = "Şu an çok fazla istek var, lütfen birkaç saniye sonra tekrar dene."
             else:
                 kullanici_mesaji = "Beklenmedik bir hata oluştu, lütfen tekrar dene."
-            print(f"[SOR-STREAM HATA] {hata_metni[:500]}")
+            _logger.error("sor-stream hata: %s", hata_metni[:500])
             yield sse({"tip": "final", "cevap": kullanici_mesaji, "kaynaklar": [], "kullanilan_toollar": []})
 
     return StreamingResponse(olay_uretici(), media_type="text/event-stream")

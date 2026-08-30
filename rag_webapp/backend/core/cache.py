@@ -1,4 +1,8 @@
+import logging
+
 from core import db
+
+_logger = logging.getLogger(__name__)
 
 
 def cache_listesi(n: int = 20) -> list[dict]:
@@ -38,10 +42,13 @@ async def cache_ile_calistir(anahtar: str, hesaplama_fn) -> str:
         "SELECT deger FROM genel_cache WHERE anahtar = %s", (anahtar,)
     )
     if mevcut:
-        print(f"[CACHE HIT] {anahtar}")
+        # DEBUG: bu her cache sorgusunda tetikleniyor - INFO'da tutulsaydı
+        # normal çalışma sırasında log'u boğardı (httpx/sentence_transformers
+        # için WARNING'e kısıtladığımız AYNI gerekçe).
+        _logger.debug("cache hit: %s", anahtar)
         return mevcut[0][0]
 
-    print(f"[CACHE MISS] {anahtar} - hesaplanıyor")
+    _logger.debug("cache miss: %s - hesaplanıyor", anahtar)
     sonuc = await hesaplama_fn()
 
     conn = db.baglanti_ac()

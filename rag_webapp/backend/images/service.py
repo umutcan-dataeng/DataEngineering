@@ -1,10 +1,13 @@
 import base64
 import json as json_lib
+import logging
 
 from core import db
 from core import cache as core_cache
 from core import state as core_state
 from chat import service as chat_service
+
+_logger = logging.getLogger(__name__)
 
 
 def _makale_kaynak_bilgisini_getir(link: str) -> dict | None:
@@ -69,7 +72,7 @@ def _arxiv_gorselleri_cikar(pdf_url: str) -> list[dict]:
                         "mime": "image/png",
                     })
                 except Exception as e:
-                    print(f"  Görsel kırpma hatası (sayfa {sayfa_no+1}, görsel {i}): {e}")
+                    _logger.warning("görsel kırpma hatası (sayfa %d, görsel %d): %s", sayfa_no + 1, i, e)
     return gorseller
 
 
@@ -108,7 +111,11 @@ def _pubmed_gorselleri_cikar(pmcid: str) -> list[dict]:
         try:
             resim_yaniti = requests.get(gorsel_url, headers=HEADERS, timeout=20)
             if resim_yaniti.status_code != 200 or not resim_yaniti.content:
-                print(f"  [PubMed görsel] Bulunamadı: {gorsel_url}")
+                # DEBUG: bu deseni docstring zaten "canlı doğrulanmadı, ilk
+                # kullanımda ayarlama gerekebilir" diye işaretlemişti - 404
+                # burada BEKLENEN bir durum olabilir (yanlış URL deseni),
+                # WARNING yerine DEBUG ki normal akışta gürültü yapmasın.
+                _logger.debug("pubmed görsel bulunamadı: %s", gorsel_url)
                 continue
             gorseller.append({
                 "index": len(gorseller),
@@ -117,7 +124,7 @@ def _pubmed_gorselleri_cikar(pmcid: str) -> list[dict]:
                 "mime": "image/jpeg",
             })
         except Exception as e:
-            print(f"  [PubMed görsel] Hata ({gorsel_url}): {e}")
+            _logger.warning("pubmed görsel hatası (%s): %s", gorsel_url, e)
     return gorseller
 
 
@@ -243,7 +250,7 @@ async def _gorsel_analizini_getir_ve_cachele(link: str, gorsel: dict, llm) -> di
         try:
             return json_lib.dumps(json_lib.loads(temiz))
         except json_lib.JSONDecodeError:
-            print(f"  [GÖRSEL ANALİZ] JSON parse hatası, ham yanıt: {temiz[:300]!r}")
+            _logger.warning("görsel analiz JSON parse hatası, ham yanıt: %r", temiz[:300])
             return json_lib.dumps({"tip": "diger", "aciklama": "Görsel analiz edilemedi."})
 
     sonuc = await core_cache.cache_ile_calistir(anahtar, hesapla)

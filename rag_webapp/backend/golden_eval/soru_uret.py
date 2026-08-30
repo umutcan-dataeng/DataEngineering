@@ -23,7 +23,7 @@ llm = GoogleGenAI(model=config.GEMINI_MODEL, api_key=config.GEMINI_API_KEY, temp
 import psycopg2
 
 
-def makaleleri_ornekle(n: int, domain: str = None, metin_uzunluk: int = 2000) -> list[dict]:
+def makaleleri_ornekle(n: int, domain: str = None, dal: str = None, metin_uzunluk: int = 2000) -> list[dict]:
     """
     Korpustan rastgele n makale çeker (her makalenin ilk chunk'ı yeterli).
 
@@ -32,34 +32,40 @@ def makaleleri_ornekle(n: int, domain: str = None, metin_uzunluk: int = 2000) ->
     ezmesini önler - 276 vs 85 makale oranı düşünülürse filtresiz örnekleme
     neredeyse hep ai_tech seçerdi).
 
+    dal: verilirse SADECE o alt-dal'dan örnekler (Faz C-R2: engineering'in
+    6 arXiv dalı hacim bakımından çok dengesiz - cs.SE 145 makale,
+    cs.AR 14 makale. domain filtresiyle rastgele örnekleme küçük dalları
+    neredeyse hiç seçmezdi; dal filtresi HER dal için AYRI, kontrollü bir
+    çağrıyla eşit temsil garantisi sağlıyor. dal, domain'DEN BAĞIMSIZ bir
+    SQL koşulu - ikisi birlikte verilirse ikisi de uygulanır (AND).
+
     metin_uzunluk: akademik makalelerde ilk 2000 karakter çoğunlukla yazar/kurum
     bilgisiyle doluyor (bkz. korpus incelemesi); engineering için bu daha büyük
     tutulmalı ki gerçek içerik (abstract'ın devamı) LLM'e ulaşsın.
     """
     conn = psycopg2.connect(**_PG_BAGLANTI)
     cur = conn.cursor()
+
+    kosullar, degerler = [], []
     if domain:
-        cur.execute(
-            """
-            SELECT DISTINCT ON (metadata_->>'link')
-                   metadata_->>'title', metadata_->>'link',
-                   metadata_->>'domain', text
-            FROM data_article_embeddings
-            WHERE metadata_->>'domain' = %s
-            ORDER BY metadata_->>'link', metadata_->>'chunk_index'
-            """,
-            (domain,),
-        )
-    else:
-        cur.execute(
-            """
-            SELECT DISTINCT ON (metadata_->>'link')
-                   metadata_->>'title', metadata_->>'link',
-                   metadata_->>'domain', text
-            FROM data_article_embeddings
-            ORDER BY metadata_->>'link', metadata_->>'chunk_index'
-            """
-        )
+        kosullar.append("metadata_->>'domain' = %s")
+        degerler.append(domain)
+    if dal:
+        kosullar.append("metadata_->>'dal' = %s")
+        degerler.append(dal)
+    where_blok = f"WHERE {' AND '.join(kosullar)}" if kosullar else ""
+
+    cur.execute(
+        f"""
+        SELECT DISTINCT ON (metadata_->>'link')
+               metadata_->>'title', metadata_->>'link',
+               metadata_->>'domain', metadata_->>'dal', text
+        FROM data_article_embeddings
+        {where_blok}
+        ORDER BY metadata_->>'link', metadata_->>'chunk_index'
+        """,
+        tuple(degerler),
+    )
     satirlar = cur.fetchall()
     cur.close()
     conn.close()
@@ -67,8 +73,8 @@ def makaleleri_ornekle(n: int, domain: str = None, metin_uzunluk: int = 2000) ->
     random.seed(42)  # tekrarlanabilirlik
     secilen = random.sample(satirlar, min(n, len(satirlar)))
     return [
-        {"title": t, "link": l, "domain": d, "metin": m[:metin_uzunluk]}
-        for t, l, d, m in secilen
+        {"title": t, "link": l, "domain": d, "dal": dl, "metin": m[:metin_uzunluk]}
+        for t, l, d, dl, m in secilen
     ]
 
 
@@ -149,13 +155,17 @@ def main():
     p.add_argument("--domain", default=None,
                    help="Sadece bu domain'den örnekle (örn. engineering). "
                         "Verilmezse tüm korpustan rastgele örnekler.")
+    p.add_argument("--dal", default=None,
+                   help="Sadece bu alt-dal'dan örnekle (örn. robotik_mekatronik). "
+                        "--domain ile BİRLİKTE kullanılabilir (ikisi AND'lenir) - "
+                        "her dal için AYRI bir çağrı yaparak dengeli bir eval seti kurmak içindir.")
     p.add_argument("--metin-uzunluk", type=int, default=2000,
                    help="Makale metninden LLM'e verilecek karakter sayısı. "
                         "Akademik makalelerde (engineering) yazar/kurum bilgisi başta "
                         "yer kapladığı için daha büyük tutulması önerilir (örn. 3500).")
     args = p.parse_args()
 
-    makaleler = makaleleri_ornekle(args.makale_sayisi, domain=args.domain,
+    makaleler = makaleleri_ornekle(args.makale_sayisi, domain=args.domain, dal=args.dal,
                                     metin_uzunluk=args.metin_uzunluk)
     print(f"{len(makaleler)} makale örneklendi (seed sabit, aynı liste), sorular üretiliyor...")
     if args.baslangic:
@@ -187,6 +197,7 @@ def main():
                         "beklenen_linkler": [m["link"]],
                         "tip": tip,
                         "domain": m["domain"],
+                        "dal": m.get("dal"),  # eval harness'in dal filtresi bunu okuyor
                     }
                     f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
                     f.flush()  # her satırda diske yaz, kesinti olursa kayıp olmasın

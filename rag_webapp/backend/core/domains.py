@@ -1,9 +1,13 @@
+import logging
+
 import yaml
 import requests
 
 from core import config
 from core.domain_schema import domains_yaml_dogrula
 from core import state as core_state
+
+_logger = logging.getLogger(__name__)
 
 
 TIP_ANSWER_POLICY = (
@@ -41,7 +45,7 @@ def domain_listesi_getir() -> list[dict]:
         config_obj = domains_yaml_dogrula(veri)
         return [{"name": d.name, "display_name": d.display_name} for d in config_obj.domains]
     except Exception as e:
-        print(f"[DOMAIN LİSTESİ] Yüklenemedi: {e}")
+        _logger.error("domain listesi yüklenemedi: %s", e)
         return []
 
 
@@ -119,13 +123,17 @@ def domain_esiklerini_yukle():
               "BOŞ bırak."
         )
 
-        print(f"[DOMAIN EŞİKLERİ] Yüklendi: {_domain_esikleri_cache}")
-        print(f"[DOMAIN HİBRİT] Yüklendi: {_domain_hibrit_cache}")
-        print(f"[DOMAIN RERANK] Yüklendi: {_domain_rerank_cache}")
-        print(f"[DOMAIN DALLARI] Yüklendi: {_domain_dallari_cache}")
-        print(f"[DOMAIN BAĞLAMI] Üretildi ({len(config_obj.domains)} domain).")
+        _logger.info("domain eşikleri yüklendi: %s", _domain_esikleri_cache)
+        _logger.info("domain hibrit ayarları yüklendi: %s", _domain_hibrit_cache)
+        _logger.info("domain rerank ayarları yüklendi: %s", _domain_rerank_cache)
+        _logger.info("domain dalları yüklendi: %s", _domain_dallari_cache)
+        _logger.info("domain bağlamı üretildi (%d domain)", len(config_obj.domains))
     except Exception as e:
-        print(f"[DOMAIN EŞİKLERİ] Yüklenemedi, varsayılan ({_VARSAYILAN_ESIK}) kullanılacak: {e}")
+        # WARNING: uygulama ÇÖKMÜYOR (varsayılana düşüyor) ama bu anormal bir
+        # durum - domains.yml'e erişilemiyor demek, ERROR değil ama INFO da
+        # değil, dikkat çekmesi gerekiyor.
+        _logger.warning("domain eşikleri yüklenemedi, varsayılan (%s) kullanılacak: %s",
+                         _VARSAYILAN_ESIK, e)
         _domain_esikleri_cache = {}
         _domain_hibrit_cache = {}
         _domain_rerank_cache = {}

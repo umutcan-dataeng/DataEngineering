@@ -1,6 +1,9 @@
 import re
+import logging
 
 from core import db
+
+_logger = logging.getLogger(__name__)
 
 
 def _tsquery_or_olustur(sorgu: str) -> str | None:
@@ -233,8 +236,8 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None, dal: str = No
         sparse_node_id_sirali = _sparse_ara(sorgu, top_k=RRF_ADAY_SAYISI, domain=domain, source=source, dal=dal)
 
         if not dense_node_id_sirali and not sparse_node_id_sirali:
-            print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} filtre_source={source} | "
-                  f"dense=0 sparse=0 | hiç sonuç yok")
+            _logger.info("sorgu=%r filtre_domain=%s filtre_source=%s dense=0 sparse=0 -> hiç sonuç yok",
+                          sorgu[:40], domain, source)
             return []
 
         rrf_skorlari = _rrf_birlestir(dense_node_id_sirali, sparse_node_id_sirali)
@@ -251,8 +254,8 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None, dal: str = No
                 ek_node_verileri[node_id] = {"text": text, "metadata": metadata}
 
     if not dense_node_id_sirali and not sparse_node_id_sirali:
-        print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} filtre_source={source} | "
-              f"dense=0 sparse=0 | hiç sonuç yok")
+        _logger.info("sorgu=%r filtre_domain=%s filtre_source=%s dense=0 sparse=0 -> hiç sonuç yok",
+                      sorgu[:40], domain, source)
         return []
 
     # --- C2: Rerank (opsiyonel, domain bazlı) ---
@@ -344,11 +347,13 @@ def makale_ara(sorgu: str, domain: str = None, source: str = None, dal: str = No
             })
 
     rrf_toplam = len(rrf_skorlari) if rrf_skorlari is not None else len(dense_node_id_sirali)
-    print(f"[MAKALE_ARA] sorgu={sorgu[:40]!r} | filtre_domain={domain} | "
-          f"hibrit={hibrit_uygula} rerank={rerank_uygula} | "
-          f"dense={len(dense_node_id_sirali)} sparse={len(sparse_node_id_sirali)} "
-          f"rrf_toplam={rrf_toplam} geçen={len(sonuclar)} elenen={elenen} | "
-          f"eşikler={_esik_cache}")
+    _logger.info(
+        "sorgu=%r filtre_domain=%s hibrit=%s rerank=%s dense=%d sparse=%d "
+        "rrf_toplam=%d geçen=%d elenen=%d eşikler=%s",
+        sorgu[:40], domain, hibrit_uygula, rerank_uygula,
+        len(dense_node_id_sirali), len(sparse_node_id_sirali),
+        rrf_toplam, len(sonuclar), elenen, _esik_cache,
+    )
     return sonuclar
 
 

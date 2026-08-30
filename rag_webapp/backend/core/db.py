@@ -1,7 +1,10 @@
+import logging
+
 import psycopg2
 from core import config
 
 PG_BAGLANTI = config.PG_BAGLANTI
+_logger = logging.getLogger(__name__)
 
 SEMA_SQL = """
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -184,7 +187,7 @@ def migrasyonlari_calistir():
     conn.commit()
     cur.close()
     conn.close()
-    print("[MIGRATION] Şema kontrol edildi, güncel.")
+    _logger.info("şema kontrol edildi, güncel")
 
 
 def pgvector_sorgula(sql: str, params: tuple) -> list:

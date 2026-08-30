@@ -120,12 +120,18 @@ def main():
                    help="run_eval.py ile AYNI anlam - C1 açık/kapalı/domains.yml'e göre.")
     p.add_argument("--rerank-mod", choices=["kapali", "acik", "otomatik"], default="kapali",
                    help="run_eval.py ile AYNI anlam - C2 açık/kapalı/domains.yml'e göre.")
+    p.add_argument("--domain", default=None,
+                   help="Sadece bu domain'in sorularıyla sweep yap - karma (tüm domain'ler "
+                        "birlikte) sonuç, ai_tech'in zaten kalibre olmasının engineering/tip'in "
+                        "kendi eğrisini gizlemesine yol açabilir (bkz. C-revize bulgusu).")
     args = p.parse_args()
 
     _hibrit_map = {"dense": False, "hibrit": True, "otomatik": None}
     _rerank_map = {"kapali": False, "acik": True, "otomatik": None}
 
     kayitlar = golden_set_yukle(args.golden_set)
+    if args.domain:
+        kayitlar = [k for k in kayitlar if k.get("domain") == args.domain]
     print(f"{len(kayitlar)} soru için ham skorlar toplanıyor (tek geçiş)...\n")
 
     ham_veriler = ham_skorlari_topla(

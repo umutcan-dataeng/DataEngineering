@@ -1,5 +1,9 @@
+import logging
+
 import requests
 from core import config
+
+_logger = logging.getLogger(__name__)
 
 
 def brevo_eposta_gonder(alici_email: str, konu: str, html_icerik: str) -> bool:
@@ -20,8 +24,10 @@ def brevo_eposta_gonder(alici_email: str, konu: str, html_icerik: str) -> bool:
             },
             timeout=10,
         )
-        print(f"[BREVO] Yanıt: status={response.status_code} body={response.text[:300]}")
+        _logger.info("brevo yanıt: status=%s body=%s", response.status_code, response.text[:300])
         return response.ok
     except Exception as e:
-        print(f"[BREVO] Hata: {e}")
+        # ERROR: e-posta gönderimi başarısız olması (parola sıfırlama,
+        # doğrulama gibi kritik akışları etkiler) INFO'da kaybolmamalı.
+        _logger.error("brevo hata: %s", e)
         return False

@@ -58,7 +58,8 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 
 from chat.retrieval import _sparse_ara, _rrf_birlestir, _rerank_ile_sirala, RERANK_ESIK
 from core.domains import (
-    domain_hibrit_ayarini_getir, domain_rerank_ayarini_getir, domain_esiklerini_yukle,
+    domain_hibrit_ayarini_getir, domain_rerank_ayarini_getir, domain_esigini_getir,
+    domain_esiklerini_yukle,
 )
 from core import db as _db_modul
 _db_modul.PG_BAGLANTI = _PG_BAGLANTI
@@ -180,12 +181,13 @@ def retrieve_et(
     source: str = None,
     dal: str = None,
     top_k: int = 10,
-    esik: float = 0.5,
+    esik: float | None = None,
     hibrit: bool | None = False,
     rerank: bool | None = False,
     hyde: bool = False,
     rrf_aday_sayisi: int = 20,
-) -> tuple[list[str], list[float]]:
+    metin_de_dondur: bool = False,
+) -> tuple[list[str], list[float]] | tuple[list[str], list[float], list[str]]:
     """
     tools.py'deki makale_ara ile AYNI mantığı uygular, parametreleri dışarıdan
     alır (eşik/top_k sweep'i mümkün olsun diye).
@@ -206,6 +208,14 @@ def retrieve_et(
         hibrit = domain_hibrit_ayarini_getir(domain) if domain else False
     if rerank is None:
         rerank = domain_rerank_ayarini_getir(domain) if domain else False
+    # DÜZELTME (bos_donme_orani=0.0 bulgusu): esik ÖNCEDEN sabit 0.5
+    # varsayılandı, domain fark etmeksizin - production'daki gerçek
+    # domain_esigini_getir çağrısı hiç yapılmıyordu (ai_tech'in kalibre
+    # edilmiş 0.6'sı yerine hep 0.5 kullanılıyordu). None -> domain-özel
+    # otomatik çözümleme; esik_sweep.py'nin ESIK=0.0 (ham skor toplama)
+    # kullanımı BOZULMUYOR çünkü 0.0, None değil, olduğu gibi kalıyor.
+    if esik is None:
+        esik = domain_esigini_getir(domain)
 
     filtreler = []
     if domain:
@@ -286,15 +296,24 @@ def retrieve_et(
                 ek_node_verileri[a["node_id"]]["rerank_skoru"] = a["rerank_skoru"]
 
 
-    linkler, skorlar = [], []
+    linkler, skorlar, metinler = [], [], []
     for node_id in rrf_sirali_id_ler[:top_k]:
         if node_id in dense_node_haritasi:
             node = dense_node_haritasi[node_id]
             if node.score is None or node.score < esik:
                 continue
             linkler.append(node.metadata.get("link"))
-            skor_kaynagi = rrf_skorlari[node_id] if rrf_skorlari is not None else node.score
-            skorlar.append(round(float(skor_kaynagi), 6))
+            # DÜZELTME (esik_sweep bulgusu): production'daki (makale_ara) esik
+            # GATE'i HER ZAMAN dense cosine skoruna (node.score) karşı çalışıyor -
+            # hibrit modda bile; rrf_skorlari SADECE sıralama için var, eşik
+            # kıyaslaması için değil. Önceden buraya rrf_skorlari yazılıyordu -
+            # hibrit domain'lerde (engineering/tip) dışarı sızan "skorlar" RRF
+            # ölçeğinde (çok küçük) geliyordu, esik_sweep.py bunu 0.3-0.8
+            # cosine-ölçekli adaylarla karşılaştırınca anlamsız sonuç üretiyordu.
+            # Artık HER ZAMAN node.score (cosine) dönüyor - production'ın
+            # GERÇEKTEN filtrelediği değerle tutarlı.
+            skorlar.append(round(float(node.score), 6))
+            metinler.append(node.text)
         else:
             veri = ek_node_verileri.get(node_id) or {}
             # DÜZELTME: tools.py'deki makale_ara ile AYNI - sparse-only node'lar
@@ -309,7 +328,14 @@ def retrieve_et(
             linkler.append(meta.get("link"))
             skor_kaynagi = rrf_skorlari[node_id] if rrf_skorlari is not None else 0.0
             skorlar.append(round(float(skor_kaynagi), 6))
+            metinler.append(veri.get("text", ""))
 
+    # metin_de_dondur=True: faithfulness_run.py cevap ÜRETMEK için gerçek
+    # chunk metnine ihtiyaç duyuyor - mevcut (linkler, skorlar) çağıranları
+    # (run_eval.py, esik_sweep.py) BOZMAMAK için varsayılan hâlâ 2-tuple,
+    # sadece bu bayrak açıkken 3-tuple dönüyor.
+    if metin_de_dondur:
+        return linkler, skorlar, metinler
     return linkler, skorlar
 
 
@@ -331,7 +357,7 @@ def golden_set_yukle(yol: str) -> list[dict]:
 def golden_set_kostur(
     kayitlar: list[dict],
     top_k: int = 10,
-    esik: float = 0.5,
+    esik: float | None = None,
     ilerleme: bool = True,
     domain_filtresi_uygula: bool = True,
     hibrit: bool | None = False,

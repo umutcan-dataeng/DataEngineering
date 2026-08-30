@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from llama_index.core.tools import FunctionTool
 
@@ -9,6 +10,8 @@ from chat import service as chat_service
 from chat.service import OZET_VERSIYON
 from documents import service as documents_service
 from images import service as images_service
+
+_logger = logging.getLogger(__name__)
 
 
 def makale_chunklarini_getir(link: str) -> list[str]:
@@ -53,7 +56,7 @@ async def _makale_ozetle(llm, title: str, link: str) -> dict:
             return "İçerik bulunamadı."
 
         toplam = len(chunklar)
-        print(f"[ÖZETLEME] '{title[:50]}...' -> {toplam} chunk işleniyor")
+        _logger.info("özetleme: %r -> %d chunk işleniyor", title[:50], toplam)
         gorevler = [_chunk_ozetle(llm, c, i, toplam) for i, c in enumerate(chunklar)]
         parca_ozetleri = await asyncio.gather(*gorevler)
 
@@ -96,10 +99,10 @@ async def makaleleri_ozetle_async(
         return {"ozet": "Özetlenecek makale bulunamadı.", "kaynaklar": []}
 
     if len(makaleler) <= 20:
-        print(f"[ÖZETLEME] {len(makaleler)} makale TAM GÜÇ modunda (hiyerarşik, tüm chunk'lar)")
+        _logger.info("özetleme: %d makale TAM GÜÇ modunda (hiyerarşik, tüm chunk'lar)", len(makaleler))
         gorevler = [_makale_ozetle(Settings.llm, m["title"], m["link"]) for m in makaleler]
     else:
-        print(f"[ÖZETLEME] {len(makaleler)} makale HAFİF modda (sadece ilk chunk)")
+        _logger.info("özetleme: %d makale HAFİF modda (sadece ilk chunk)", len(makaleler))
         gorevler = [_hafif_makale_ozetle(Settings.llm, m["title"], m["icerik"]) for m in makaleler]
 
     makale_ozetleri = await asyncio.gather(*gorevler)

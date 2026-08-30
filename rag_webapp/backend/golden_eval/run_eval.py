@@ -95,7 +95,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--golden-set", default=GOLDEN_SET)
     p.add_argument("--top-k", type=int, default=10)
-    p.add_argument("--esik", type=float, default=0.5)
+    p.add_argument("--esik", type=float, default=None,
+                   help="Belirtilmezse domain-özel kalibre eşik kullanılır (domains.yml). "
+                        "Elle bir değer verirsen TÜM domain'lere ZORLA aynı eşik uygulanır "
+                        "(manuel deneyler için).")
     p.add_argument("--baseline-kaydet", action="store_true")
     p.add_argument("--karsilastir", default=None)
     p.add_argument("--domain-filtresiz", action="store_true",

@@ -1,8 +1,11 @@
+import logging
+
 from core import db
 from core.llm import _guvenli_llm_cagrisi
 from llama_index.core.agent.workflow import FunctionAgent
 
 OZET_VERSIYON = "v1"
+_logger = logging.getLogger(__name__)
 
 
 def yeni_sohbet_olustur(user_id: str) -> str:
@@ -266,7 +269,7 @@ def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
     from core import state as core_state
     from chat import tools as chat_tools
 
-    print(f"[TALİMAT KONTROLÜ]: {repr(kullanici_talimati)}")
+    _logger.debug("talimat kontrolü: %r", kullanici_talimati)
     cekirdek_kurallar = (
         "Sen bir makale araştırma asistanısın. SADECE tool'lardan gelen verileri kullanarak "
         "cevap ver, kendi genel bilgini KESİNLİKLE kullanma. "

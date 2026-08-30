@@ -1,6 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from core.logging_config import loglamayi_kur
+loglamayi_kur()  # router'lar (ve onların zincirleme import'ları) daha
+                  # KURULMADAN önce çağrılıyor - aksi halde bazı modüller
+                  # loglamayı henüz yapılandırılmamış hâlde import ederdi.
+
 from core import config
 from core import db
 from core import domains as core_domains

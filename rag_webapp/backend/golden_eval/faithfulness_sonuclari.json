@@ -1,0 +1,212 @@
+[
+  {
+    "id": "at_q001",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri (ExploitGym, Artifactory açıkları, mesaj panosu, diğer servisler ve eylem sayısı) doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q002",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan uzman görüşleri ve şirket açıklamalarıyla tam uyumlu olup, yapay zeka modellerinin güvenlik sınırlarını aşmasıyla ilgili temel çıkarımları doğru bir şekilde özetlemektedir."
+  },
+  {
+    "id": "at_q003",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki Cloudflare OS platformunun tanımı, çalışma prensibi ve sunduğu güvenlik çerçevesi ile tam uyumludur."
+  },
+  {
+    "id": "at_q004",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Cloudflare OS platformunun işleyişi, hedef kitlesi ve güvenlik mekanizması (isolates) hakkındaki bilgilerle tam uyumludur."
+  },
+  {
+    "id": "at_q005",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki Google Research bulgularını doğru ve eksiksiz bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q006",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki Google Research ve Stanford Üniversitesi araştırmalarının bulgularını doğru ve eksiksiz bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q007",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q008",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Spotify'ın yapay zeka destekli remiks ve cover ürününe dair bilgileri (izinli kullanım, ücretli eklenti modeli, ek gelir, araştırma önizlemesi) doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q009",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde yansıtmakta olup metin dışı herhangi bir iddia içermemektedir."
+  },
+  {
+    "id": "at_q010",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Thierry Rignol davasına ilişkin bilgileri eksiksiz ve doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q011",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri eksiksiz ve doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q012",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan 'AI Kill Switch Act' tasarısının içeriği ve İç Güvenlik Bakanlığı'na verilen yetkilerle tam uyumludur."
+  },
+  {
+    "id": "at_q013",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Mythos modelinin HAWK algoritmasının matematiksel temellerindeki zayıflıkları bulduğu ve bunun algoritmanın güvenliğini kırdığı bilgisiyle tam uyumludur."
+  },
+  {
+    "id": "at_q014",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan HAWK algoritmasının Mythos modeli tarafından zayıf yönlerinin bulunması ve ardından geliştiricisi tarafından geri çekilmesi bilgilerini doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q015",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Auterion'un Skynode Sstrike kitlerinin otonom takip, kilitlenme, ateşle-unut modu ve GPS'ten bağımsız görsel hedefleme özelliklerini doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q016",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Auterion şirketinin Skynode S teknolojisi ve bu teknolojinin GPS veya sinyal kaybı durumunda görsel verilerle hedefe yönelme yeteneği hakkındaki bilgileri doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q017",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta verilen rakamlar ve kullanım amaçları, kaynak metinlerdeki bilgilerle birebir örtüşmektedir."
+  },
+  {
+    "id": "at_q018",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Anthropic'in özel silikon ekibi kurduğu, donanım-model ortak tasarımı hedefi ve çoklu çip yaklaşımını sürdüreceği bilgileriyle tam uyumludur."
+  },
+  {
+    "id": "at_q019",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Anthropic, OpenAI, Google ve Meta'nın çip stratejileri ile AMD ortaklıkları hakkındaki bilgileri doğru bir şekilde özetlemektedir."
+  },
+  {
+    "id": "at_q020",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Alex Karp'ın açıklamalarıyla tam uyumludur ve iddiaların tamamı metinlerden doğrulanabilmektedir."
+  },
+  {
+    "id": "at_q021",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Alex Karp ve Satya Nadella'nın görüşlerini ve uyarılarını doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q022",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan IPO üzerindeki riskler, donanım geliştirme süreçlerindeki olası gecikmeler ve marka imajı/hukuki süreçlerin etkileriyle tam uyumludur."
+  },
+  {
+    "id": "at_q023",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan dava süreci, donanım projelerindeki olası gecikmeler, IPO üzerindeki riskler ve marka imajı üzerindeki etkilerle ilgili bilgileri doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q024",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta yer alan tüm bilgiler, kaynak metinlerdeki Hint uygulamasına dair açıklamalarla birebir örtüşmektedir."
+  },
+  {
+    "id": "at_q025",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Hint uygulaması hakkındaki bilgilerle tam olarak örtüşmektedir."
+  },
+  {
+    "id": "at_q026",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan FCC yasağının kapsamı ve Unitree robotlarının bu yasaktan etkilendiğine dair bilgileri doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q027",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan FCC'nin güvenlik gerekçelerini, siber güvenlik açıklarını ve robotların teknik özelliklerine dair tanımlamaları doğru bir şekilde yansıtmaktadır."
+  },
+  {
+    "id": "at_q028",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan 1.072 adet güvenlik açığı verisi ve bunun önceki 23 sürümdeki 1.036 adetlik toplamla kıyaslanması bilgisiyle tam uyumludur."
+  },
+  {
+    "id": "at_q029",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Google'ın yapay zeka kullanımıyla elde ettiği hata düzeltme verileri ve bu durumun güncelleme döngüleri üzerindeki etkileriyle tam uyumludur."
+  },
+  {
+    "id": "at_q030",
+    "domain": "ai_tech",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki 1 milyar dolar değerleme ve 100 milyon dolar yatırım hedefi ile kurucu ortaklara dair bilgileri doğru bir şekilde yansıtmaktadır."
+  }
+]

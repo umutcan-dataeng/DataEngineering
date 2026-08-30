@@ -96,6 +96,22 @@ Query ve retrieval mekanizmasını iyileştirmek.!!!
 ![alt text](image-14.png)
 ![alt text](image-15.png)
 ![alt text](image-16.png)
+![alt text](image-17.png)
+![alt text](image-19.png) bu değişikliği engineerde yaparsan eşik_sweep falan bir test yapman lazım. aklında bulunsun çok küçük paylarla kayıp oluyor pozitif sorularda.
+![alt text](image-20.png) image 19 önemli değil artık C5'e chunking revise ekliyoruz.
+![alt text](image-21.png) C4'e de bulgu.
+
+
+python -m golden_eval.faithfulness_run --domain engineering --n 90 --cikti faithfulness_engineering.json
+
+python -m golden_eval.faithfulness_run --domain tip --n 90 --cikti faithfulness_tip.json
+
+python -m golden_eval.faithfulness_run --domain null --n 10 --cikti faithfulness_cross_domain.json
+
+python -m golden_eval.run_eval --hibrit-mod otomatik --rerank-mod otomatik --hyde --karsilastir eval/baselines/2026-08-30_esik-07-296-set_baseline.json
+
+
+![alt text](image-18.png)
 
 Sırada: C2.5 — retriever_runner.py'yi rerank'a uydurmak
 
