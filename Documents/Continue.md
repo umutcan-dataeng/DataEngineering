@@ -79,39 +79,12 @@ Query ve retrieval mekanizmasını iyileştirmek.!!!
 
 
 ![alt text](image.png)
-![alt text](image-1.png)
-![alt text](image-2.png)
-![alt text](image-3.png)
-![alt text](image-4.png)
-
-![alt text](image-5.png)
-![alt text](image-6.png)
 ![alt text](image-7.png)
-![alt text](image-8.png)
-![alt text](image-9.png),
-![alt text](image-10.png)
-![alt text](image-11.png)
-![alt text](image-12.png)
-![alt text](image-13.png)
 ![alt text](image-14.png)
-![alt text](image-15.png)
-![alt text](image-16.png)
-![alt text](image-17.png)
 ![alt text](image-19.png) bu değişikliği engineerde yaparsan eşik_sweep falan bir test yapman lazım. aklında bulunsun çok küçük paylarla kayıp oluyor pozitif sorularda.
-![alt text](image-20.png) image 19 önemli değil artık C5'e chunking revise ekliyoruz.
-![alt text](image-21.png) C4'e de bulgu.
 
+Çapraz-domain: Gerçek kapasitesi şu anki testle ölçülemedi — ileride agent-tabanlı bir test yöntemiyle (gerçek /sor-stream çağrısı simüle ederek) tekrar bakılmalı, C-revize'nin kapsamı dışına not düşülebilir.(Faithfulness)
 
-python -m golden_eval.faithfulness_run --domain engineering --n 90 --cikti faithfulness_engineering.json
-
-python -m golden_eval.faithfulness_run --domain tip --n 90 --cikti faithfulness_tip.json
-
-python -m golden_eval.faithfulness_run --domain null --n 10 --cikti faithfulness_cross_domain.json
-
-python -m golden_eval.run_eval --hibrit-mod otomatik --rerank-mod otomatik --hyde --karsilastir eval/baselines/2026-08-30_esik-07-296-set_baseline.json
-
-
-![alt text](image-18.png)
 
 Sırada: C2.5 — retriever_runner.py'yi rerank'a uydurmak
 
@@ -907,7 +880,7 @@ Senin senaryonda (bir gün atlanıp ertesi gün 300 news + 100 arXiv birikmesi):
 Bu son düzeltmeyi de ekleyip, tüm embed_ve_kaydet()'in eksiksiz, tek parça halini ister misin — parça parça vermek yerine, karışıklık olmasın diye baştan sona tam fonksiyonu tek seferde yazayım mı?
 # Continue — Nerede Kaldım?
 
-_Son güncelleme: 2026-08-17 (Faz C kapandı, Faz D'ye geçildi) · Branch: `umutcanokumus-patch-1`_
+_Son güncelleme: 2026-08-31 (Faz C-revize: C-R1/C-R2/C-R3 kapandı, C-R4/C-R5 sürüyor) · Branch: `umutcanokumus-patch-1`_
 
 Bu dosya, bir sonraki oturumun "nerede kaldık" diye sıfırdan sormasına gerek kalmadan
 devam edebilmesi için tutulan el notudur. Teknik detay değil, **karar ve sıra** notudur;
@@ -993,7 +966,7 @@ Aşama 0'daki golden set bu adımın kazanç ölçüsü oldu.
 
 **Faz C'den çıkan açık nokta:** C4'ün canlı test log'unda `filtre_domain=None` görüldü — agent kendiliğinden domain seçmediği için bu çağrılar hibrit/rerank'tan yararlanamayıp dense-only yola düşüyor. Bu, doğrudan Faz D1'in konusu.
 
-### Aşama 3.5 — Faz D: çok-domain UX (**şu an burada**)
+### Aşama 3.5 — Faz D: çok-domain UX
 
 | # | Madde | Not |
 |---|---|---|
@@ -1006,6 +979,51 @@ Aşama 0'daki golden set bu adımın kazanç ölçüsü oldu.
 Bilinçli olarak sona bırakıldı: kanıt hiyerarşisi (RCT / meta-analiz / vaka raporu ayrımı),
 atıf zorunluluğu ve yanlış cevabın maliyeti bu domain'i diğerlerinden riskli kılıyor.
 Altyapı önce mühendislikte prova edilecek.
+
+### Aşama 5 — Faz C-revize: mevcut 3 domain'de retrieval kalitesi (**şu an burada**)
+
+Yeni domain / yeni yetenek eklemeden, elde olan üç domain'de (`ai_tech`, `engineering`,
+`tip`) retrieval kalitesini en iyi hâle getirme fazı. **Tam ölçüm raporu, sayılar ve
+gerekçeler: `FAZ_C_REVIZE_OZET.md`.** Aşağıdaki tablo yalnızca durum özetidir.
+
+| # | Madde | Durum | Kısaca |
+|---|---|---|---|
+| **C-R1** | **Transparency layer** | ✅ | "doğrula" komutu canlıda çalışmıyormuş: (a) modülerleştirmede `/sor-stream`'e hiç taşınmamış, (b) `chat/router.py`'de `icerik_ozeti`/`icerik` anahtar uyuşmazlığı yüzünden `baglam_parcalari` **her zaman** boştu. İkisi de düzeltildi, uçtan uca doğrulandı |
+| **C-R2** | **Eval set genişlemesi** | ✅ | 240 → **296** soru: +50 dal bazlı engineering sorusu (5 daldan 10'ar), +6 çapraz-domain sorusu (60 denemeden LLM alaka kontrolüyle seçildi, %10 kabul). ID'ler domain önekli (`at_`/`eng_`/`tip_`/`cross_`) — eval embed cache anahtar çakışmasını önlemek için |
+| **C-R3** | **HyDE A/B testi** | ✅ ölçüldü → **terk edildi** | İzole `ai_tech`'te her metrikte kötüleşme (MRR −0.035, recall@5 −0.053, semantic recall@5 −0.103); 296'lık sette net etki gürültü seviyesinde (MRR +0.0011, recall@5 −0.0067). Ek LLM çağrısının karşılığı yok → entegre edilmedi, kod yalnızca eval yolunda duruyor |
+| **C-R4** | **Citation-level grounding** | 🔄 | Devam ediyor |
+| **C-R5** | **Chunk / embedding re-tuning** | 🔄 | Devam ediyor |
+
+**Maddelere bağlı olmayan iki enine iş:**
+
+- **Eşik kalibrasyonu.** `engineering` ve `tip` kalibre edilmemiş `0.5` ile duruyordu
+  (`bos_donme_orani = 0.0` — sistem hiç susmuyordu). `esik_sweep.py --domain` ile üç domain
+  ayrı ayrı 0.3–0.8 arasında tarandı → **engineering ve tip 0.5 → 0.7**, `ai_tech` 0.6'da
+  kaldı. Takas: recall kaybı ~%4–8'e karşılık `bos_donme_orani` %80–92. Kontaminasyon
+  analizi ikinci kez doğruladı (negatif sorularda yabancı-domain sızıntısı %58.40 → %0.00).
+- **Faithfulness / answer relevancy ölçüm katmanı.** `faithfulness_eval.py` +
+  `faithfulness_run.py`; production'daki `sadakat_kontrolu`'na **dokunulmadı**, ayrı bir
+  toplu değerlendirme yolu kuruldu. Sonuç: **207/207 sadık, halüsinasyon yok.** Relevancy
+  `tip` 4.81/5, `engineering` 4.61/5. Çapraz-domain 2.17/5 çıktı ama bu sayı geçersiz
+  sayılmalı — koşucu, agent'ın "çok-konulu sorguları ayrı ayrı ara" kuralını uygulamıyor
+  (bkz. `FAZ_C_REVIZE_OZET.md` §5).
+
+**C-revize kapsamı dışına not düşülenler:** (1) çapraz-domain'in gerçek kapasitesi ancak
+agent tabanlı bir testle (`/sor-stream` çağrısını simüle ederek) ölçülebilir;
+(2) `run_eval.py`'da domain kırılımı bayrağı yok — C-R4/C-R5'te gerekirse eklenmeli.
+
+### Kaynak genişletme denemesi: CORE API → OpenAlex (Faz F3 öncesi)
+
+- **CORE API denemesi geri alındı.** Faz F3 öncesinde denenen CORE entegrasyonu
+  sürdürülmedi ve repodan çıkarıldı.
+- **Yerine OpenAlex araştırıldı:** Topic ID tablosu üzerinden dal eşleme çıkarıldı,
+  alanlara göre **%64–76 doluluk oranı** ölçüldü.
+- **Karar: şimdilik "talep-güdümlü backlog"a alındı.** Yani yeni kaynak entegrasyonu
+  kendiliğinden değil, somut bir kapsam talebi geldiğinde açılacak. Gerekçe: C-revize'nin
+  önceliği korpusu büyütmek değil, eldeki korpusta retrieval kalitesini kanıtlamak.
+- **Açık kalan sınırlama:** aynı makale iki kaynaktan (arXiv + OpenAlex) farklı link'le
+  gelebilir; mevcut dedup **link bazlı** olduğu için bu gerçek duplikasyonu yakalamaz.
+  DOI bazlı ikinci bir dedup katmanı, entegrasyon açıldığı gün gündeme gelir.
 
 ---
 

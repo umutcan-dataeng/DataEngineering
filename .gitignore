@@ -1,26 +1,28 @@
- # Airflow
+﻿# Airflow
 airflow-docker/.env
 airflow-docker/logs/
 airflow-docker/dags/__pycache__/
+airflow-docker/config/airflow.cfg
 *.pyc
-
 # Veri dosyaları
 *.csv
 *.xlsx
-
-# dbt hassas/kişisel dosyalar
+# dbt hassas/kisisel dosyalar
 dbt_local_project/dbt_profile/
 dbt_local_project/target/
 dbt_local_project/logs/
-
 # Python
 .venv*/
 venv/
-
+__pycache__/
+.pytest_cache/
+node_modules/
 rag_webapp/backend/.env
 Yeni Text Document.txt
 airflow-docker/dags/test_sorgu.py
-
-
 *cookie*.txt
 cookies*.txt
+apikey.txt
+image-*.png
+airflow-docker/kul1.txt
+airflow-docker/kul2.txt

@@ -55,7 +55,7 @@ def sohbet_mesajlarini_getir(conversation_id: str, user_id: str) -> list[dict]:
     """
     satirlar = db.pgvector_sorgula(
         """
-        SELECT m.id, m.rol, m.icerik, m.kaynaklar, m.araclar, m.geri_bildirim, m.created_at, m.gorseller
+        SELECT m.id, m.rol, m.icerik, m.kaynaklar, m.araclar, m.geri_bildirim, m.created_at, m.gorseller, m.kanit_sentezi
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         WHERE m.conversation_id = %s AND c.user_id = %s
@@ -68,23 +68,27 @@ def sohbet_mesajlarini_getir(conversation_id: str, user_id: str) -> list[dict]:
             "id": str(id_), "rol": rol, "icerik": icerik,
             "kaynaklar": kaynaklar or [], "araclar": araclar or [],
             "geri_bildirim": geri_bildirim, "gorseller": gorseller or [],
+            "kanit_sentezi": kanit_sentezi,
         }
-        for id_, rol, icerik, kaynaklar, araclar, geri_bildirim, _, gorseller in satirlar
+        for id_, rol, icerik, kaynaklar, araclar, geri_bildirim, _, gorseller, kanit_sentezi in satirlar
     ]
 
 
 def mesaj_kaydet(conversation_id: str, rol: str, icerik: str, kaynaklar: list = None,
-                  araclar: list = None, gorseller: list = None) -> str:
+                  araclar: list = None, gorseller: list = None, kanit_sentezi: list = None) -> str:
     """Her çağrıldığında hem yeni mesajı ekliyor hem de sohbetin updated_at'ını
-    (ve varsa son_kaynaklar'ını) günceliyor."""
+    (ve varsa son_kaynaklar'ını) günceliyor.
+    kanit_sentezi (C-R3): None ise NULL kaydedilir - "hiç hesaplanmadı" (domain
+    tip değil / kaynak <2) ile "hesaplandı ama boş" arasındaki fark böyle korunur."""
     import json as json_lib
     conn = db.baglanti_ac()
     cur = conn.cursor()
     cur.execute(
-        "INSERT INTO messages (conversation_id, rol, icerik, kaynaklar, araclar, gorseller) "
-        "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        "INSERT INTO messages (conversation_id, rol, icerik, kaynaklar, araclar, gorseller, kanit_sentezi) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
         (conversation_id, rol, icerik, json_lib.dumps(kaynaklar or []),
-         json_lib.dumps(araclar or []), json_lib.dumps(gorseller or [])),
+         json_lib.dumps(araclar or []), json_lib.dumps(gorseller or []),
+         json_lib.dumps(kanit_sentezi) if kanit_sentezi is not None else None),
     )
     yeni_id = cur.fetchone()[0]
 
@@ -261,6 +265,63 @@ async def sadakat_kontrolu(cevap: str, baglam: str, llm) -> str:
     return await _guvenli_llm_cagrisi(llm, prompt)
 
 DOGRULA_KOMUTU = "doğrula"
+
+
+KANIT_SENTEZI_PROMPT = """Aşağıda bir tıbbi/bilimsel soruya verilmiş bir CEVAP ve bu cevabı
+oluştururken kullanılan KAYNAKLAR var. Her kaynağın, CEVAPTAKİ ana bulgu/sonuca göre
+duruşunu sınıflandır.
+
+GÖREV: Her kaynak için şunlardan birini seç:
+- "destekliyor": Kaynak, cevaptaki ana bulguyu/sonucu doğruluyor veya güçlendiriyor
+- "celisiyor": Kaynak, cevaptaki bulguyla çelişen veya farklı bir sonuca varan bir bulgu içeriyor
+- "farkli_bulgu": Kaynak aynı konuda ama net bir destekleme/çelişme değil, farklı bir açıdan/örneklemde bir bulgu sunuyor
+- "notr": Kaynak konuya değiniyor ama destekleme/çelişme yönünde net bir duruşu yok
+
+GEREKÇE KURALI: Gerekçende kaynağın SOMUT bir bulgusuna, yöntemine veya sayısal sonucuna değin -
+kendi cümlelerinle özetle, aynen kopyalama. Genel/soyut ifadelerden kaçın.
+
+SADECE aşağıdaki JSON dizisini döndür, başka hiçbir şey yazma, markdown kod bloğu kullanma,
+dizideki eleman sayısı KAYNAKLAR listesindeki kaynak sayısıyla BİREBİR eşleşmeli:
+[{{"link": "...", "durus": "...", "gerekce": "..."}}, ...]
+
+CEVAP:
+{cevap}
+
+KAYNAKLAR:
+{kaynaklar_metni}"""
+
+
+async def kanit_sentezi_uret(cevap: str, kaynaklar: list[dict], llm) -> list[dict] | None:
+    """
+    C-R3: SADECE tip domain'inde, çağıran taraf (router) 2+ kaynak olduğunu
+    zaten kontrol ettikten sonra çağırır - buradaki 2'den az kontrolü ikinci
+    bir güvenlik katmanı. TIP_ANSWER_POLICY zaten prose olarak "her kaynağın
+    ne dediğini AYRI AYRI belirt" kuralını taşıyor; bu fonksiyon aynı ayrımı
+    yapılandırılmış veriye çevirir (frontend "Consensus Meter" gibi bir rozet
+    çizebilsin diye). KARSILASTIRMA_PROMPT (documents/service.py) ile AYNI
+    desen: tek LLM çağrısı, JSON parse, hatada sessizce None döner - kanıt
+    sentezi opsiyonel bir zenginleştirme, ana cevabı bloklamamalı.
+    """
+    import json as json_lib
+    from core.llm import _guvenli_llm_cagrisi
+
+    kaynaklar_iceriklilar = [k for k in kaynaklar if k.get("icerik")]
+    if len(kaynaklar_iceriklilar) < 2:
+        return None
+
+    kaynaklar_metni = "\n\n".join(
+        f"[{k['link']}] {k['title']}\n{k['icerik'][:2000]}" for k in kaynaklar_iceriklilar
+    )
+    prompt = KANIT_SENTEZI_PROMPT.format(cevap=cevap[:3000], kaynaklar_metni=kaynaklar_metni)
+    yanit = await _guvenli_llm_cagrisi(llm, prompt)
+    temiz = yanit.strip().replace("```json", "").replace("```", "").strip()
+    try:
+        sonuc = json_lib.loads(temiz)
+    except json_lib.JSONDecodeError:
+        return None
+    if not isinstance(sonuc, list):
+        return None
+    return sonuc
 
 
 def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:

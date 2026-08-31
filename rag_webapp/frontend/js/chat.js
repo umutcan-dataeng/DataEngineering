@@ -182,7 +182,7 @@ function kullaniciMesajinaDuzenleEkle(msgDiv, mesajId, mesajMetni) {
 
 // ==================== MESAJ BALONU OLUŞTURMA ====================
 
-function mesajEkle(rol, icerik, kaynaklar, kullanilanToollar, mesajId, mevcutGeriBildirim, gorseller) {
+function mesajEkle(rol, icerik, kaynaklar, kullanilanToollar, mesajId, mevcutGeriBildirim, gorseller, kanitSentezi) {
   const guncelEmptyState = document.getElementById("empty-state");
   if (guncelEmptyState) guncelEmptyState.remove();
 
@@ -235,6 +235,10 @@ function mesajEkle(rol, icerik, kaynaklar, kullanilanToollar, mesajId, mevcutGer
 
   if (gorseller && gorseller.length > 0) {
     gorseller.forEach(g => gorseliBalonaEkle(bubble, g));
+  }
+
+  if (rol === "assistant" && kanitSentezi) {
+    kanitSentezineEkle(bubble, kanitSentezi, kaynaklar);
   }
 
   if (rol === "assistant" && kullanilanToollar && kullanilanToollar.length > 0) {
@@ -444,7 +448,7 @@ async function sohbetiAc(conversationId) {
       chatArea.innerHTML = bosDurumHtmlUret();
     } else {
       data.mesajlar.forEach(m => {
-        mesajEkle(m.rol, m.icerik, m.kaynaklar, m.araclar, m.id, m.geri_bildirim, m.gorseller);
+        mesajEkle(m.rol, m.icerik, m.kaynaklar, m.araclar, m.id, m.geri_bildirim, m.gorseller, m.kanit_sentezi);
         konusmaGecmisi.push({ rol: m.rol, icerik: m.icerik });
       });
     }
@@ -565,6 +569,10 @@ function balonuTamamla(bubble, olay) {
       srcDiv.appendChild(a);
     });
     bubble.appendChild(srcDiv);
+  }
+
+  if (olay.kanit_sentezi) {
+    kanitSentezineEkle(bubble, olay.kanit_sentezi, olay.kaynaklar);
   }
 
   if (olay.kullanilan_toollar && olay.kullanilan_toollar.length > 0) {

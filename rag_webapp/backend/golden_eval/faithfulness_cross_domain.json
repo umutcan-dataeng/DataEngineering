@@ -1,0 +1,58 @@
+[
+  {
+    "id": "cross_q001",
+    "domain": null,
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinlerin bir kısmı AB Dijital Pazarlar Yasası'nı, diğer kısmı ise LLM ajanlarındaki komut enjeksiyonu ve yetkilendirme zafiyetlerini ele almaktadır; ancak bu iki konuyu doğrudan ilişkilendiren bir analiz kaynaklarda yer almamaktadır.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan teknik ve hukuki detayları yanıtlamak yerine bilgi eksikliği beyan ederek soruyu tamamen cevapsız bırakmıştır."
+  },
+  {
+    "id": "cross_q002",
+    "domain": null,
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler web geliştirme süreçlerindeki uyumluluk sorunlarına odaklanmakta olup, oyun tasarımı veya oyun dünyasındaki kalite kontrol mekanizmalarının web arayüzlerine uyarlanması konusunda herhangi bir veri veya analiz içermemektedir.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan karmaşık ve stratejik soruya hiçbir yanıt vermeyerek doğrudan reddetme yoluna gitmiştir."
+  },
+  {
+    "id": "cross_q003",
+    "domain": null,
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde Roblox'a dair bilgi olmadığını doğru bir şekilde belirtmiş ve FaultLens'in çalışma prensibini kaynak metinlere sadık kalarak özetlemiştir.",
+    "relevancy_puani": 4,
+    "relevancy_aciklama": "Cevap, FaultLens yönteminin çalışma prensibini açıklayarak sorudaki denetim ihtiyacına teknik bir çözüm sunuyor ancak Roblox özelindeki uygulama zorluklarına doğrudan değinmiyor."
+  },
+  {
+    "id": "cross_q004",
+    "domain": null,
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler yazılım kod inceleme süreçleri ve tıp eğitimi üzerine ayrı ayrı bilgiler içermekle birlikte, bu iki disiplini birleştiren ortak bir eğitim metodolojisi veya yapısal çerçeveye dair herhangi bir karşılaştırmalı analiz sunmamaktadır.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan karmaşık ve disiplinler arası soruya yanıt vermek yerine bilgi eksikliğini gerekçe göstererek konuyu tamamen geçiştirmiştir."
+  },
+  {
+    "id": "cross_q005",
+    "domain": null,
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki doğrulama boşluğu, bilişsel yük ve maliyet asimetrisi kavramlarını doğru bir şekilde sentezleyerek, filigranların bu yapısal sorunu çözmek için yeterli olmadığını başarıyla açıklamaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorudaki iş yükü ve maliyet faktörlerini dikkate alarak filigran teknolojilerinin neden tek başına yeterli olmadığını kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "cross_q006",
+    "domain": null,
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler LLM'lere uygulanan ikna taktiklerinin kod üretimi üzerindeki etkilerini incelemektedir ancak bu taktiklerin dolandırıcılık faaliyetleri veya insan duygularının manipülasyonu ile etik karşılaştırmasını yapmamaktadır.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan karmaşık ve derinlikli etik analizi yapmak yerine doğrudan bilgi eksikliği beyan ederek soruyu yanıtsız bırakmıştır."
+  }
+]
+
+

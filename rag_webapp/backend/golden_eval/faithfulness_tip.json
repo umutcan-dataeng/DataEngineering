@@ -1,0 +1,776 @@
+[
+  {
+    "id": "tip_q001",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan dört alt tip sınıflandırması, cerrahi tekniğin avantajları ve farklı sıkışma tiplerine (anevrizmal ve paralel) yönelik klinik gözlemlerle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, nörovasküler ilişki sınıflandırmasının tedavi etkinliği üzerindeki rolünü ve farklı sıkışma tiplerine göre yöntemin nasıl uygulandığını net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q002",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki \"Literature reports indicate that surgical decompression can achieve a long-term efficacy rate exceeding 80% for drug-resistant ON\" ifadesiyle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan cerrahi girişimin uzun dönem başarı oranını net bir yüzde değeriyle doğrudan yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q003",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde yansıtmakta olup metinle çelişen veya metin dışı herhangi bir iddia içermemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, READ-Y eğitiminin klinik uygulamalarda PFA becerilerini nasıl yapılandırdığını ve entegre ettiğini kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q004",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler boş olduğu için cevabın bilgi bulunamadığı yönündeki ifadesi doğrudur.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan teknik soruya yanıt vermek yerine bilgi eksikliğini beyan ederek konuyu tamamen yanıtsız bırakmıştır."
+  },
+  {
+    "id": "tip_q005",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan dysbiosis tanımı, kronik inflamasyon, bağışıklık modülasyonu ve metabolik yan ürünlerin kanser patogenezindeki rolü ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, baş ve boyun kanserlerinde dysbiosis'in patogenezdeki rolünü mekanizmalarıyla birlikte kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q006",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde özetlemekte ve metinle çelişen herhangi bir ifade içermemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan konuyu doğrudan ele almakta, mekanizmaları açıklamakta ve spesifik bakteri örnekleri vererek soruyu tam olarak yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q007",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan IncFIIK2 NDM-1 plazmidinin ST23 CR-hvKP suşlarındaki rolü, konjugasyon kapasitesi ve plazmid sürveyansının önemi hakkındaki bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, IncFIIK2 plazmidinin ve NDM-1'in ST23 CR-hvKP suşlarının yayılımındaki rolünü, konjugasyon kapasitesi ve direnç iletimi bağlamında net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q008",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen genomik analiz yöntemlerini (WGS, cSNP, plazmid analizi, MOB-suite) doğru bir şekilde özetleyerek soruyu yanıtlamaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, genetik verilerle bulaş kanıtlamada kullanılan tüm genom dizileme, SNP analizi ve plazmid incelemeleri gibi temel yöntemleri teknik olarak doğru ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q009",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen glikozilasyon ve glikasyon tanımlarını ve bunların oftalmolojik hastalıklardaki patolojik rollerini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, her iki sürecin temel farklarını ve oftalmolojik hastalıklar üzerindeki patolojik etkilerini net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q010",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bibliyometrik analiz yöntemlerini, disiplinler arası yaklaşımı ve araştırma evrimini haritalandırma tekniklerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen biyolojik temel ve evrim analizinin yöntemlerini (bibliyometrik analiz, ağ haritaları vb.) ve kapsamını tam olarak açıklamaktadır."
+  },
+  {
+    "id": "tip_q011",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta verilen %74,5 ve %8,1 oranları, kaynak metnin 'Results' bölümündeki verilerle birebir örtüşmektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan hibrit ve sanal mülakat formatlarının dağılımını net verilerle eksiksiz bir şekilde sunmaktadır."
+  },
+  {
+    "id": "tip_q012",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki verilerle (Match 2025 istatistikleri, branş bazlı eğilimler ve program liderlerinin gerekçeleri) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, pandemi sonrası güncel eğilimleri hem genel istatistiklerle hem de branş bazlı farklılıklarla net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q013",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki meta-analiz bulgularını, biyobelirteç değişimlerini ve çalışmanın gözlemsel niteliğine dair kısıtlamaları doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, her iki hastalıkta ilgili biyobelirteçlerin durumunu karşılaştırmalı olarak ele alarak soruyu tam ve net bir şekilde yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q014",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen F2-izoprostanlar ve 8-OHdG biyobelirteçlerini ve bunların PD ile T2DM arasındaki oksidatif stres ilişkisindeki rollerini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen oksidatif stres göstergelerini spesifik örneklerle (F2-izoprostanlar ve 8-OHdG) tanımlayarak soruyu tam ve net bir şekilde yanıtlamıştır."
+  },
+  {
+    "id": "tip_q015",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen Angiopep-2'nin LRP1 reseptörü ile etkileşimi ve bunun kan-beyin bariyerini geçişteki rolü ile ilgili bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, Angiopep-2 konjugasyonunun mekanizmasını ve kan-beyin bariyerini geçme verimliliği üzerindeki olumlu etkisini net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q016",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen nanomedisinler, OMV-ANG platformu, aktif hedefleme mekanizmaları ve doğal nanomateryaller hakkındaki bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen biyolojik kısıtlamaları aşmaya yönelik yeni nesil taşıyıcı sistemleri ve mekanizmalarını kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q017",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler boş olduğu için cevabın bilgi içermemesi ve kaynak yetersizliğini belirtmesi doğrudur.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan akademik soruya yanıt vermek yerine bilgi eksikliğini beyan ederek konuyu tamamen yanıtsız bırakmıştır."
+  },
+  {
+    "id": "tip_q018",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan klinik eğitim, rol modelleme, mentorluk ve öğrenci özellikleri ile ilgili bilgileri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan konunun kapsamını ve içeriğini tam olarak karşılayarak süreci detaylı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q019",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen yöntem (PRISMA/ENTREQ), çalışma tasarımları (fenomenoloji, etnografi vb.), kapsam (inme başlangıcından evde bakıma kadar) ve sentezlenen ana temalarla tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, yöntemin hem metodolojik çerçevesini hem de inme rehabilitasyonu özelindeki uygulama kapsamını net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q020",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bütüncül yaklaşım, çift perspektifli analiz ve evreye özgü stratejilerle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen bütüncül yaklaşımı hem teorik çerçeve hem de uygulama stratejileri açısından net ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q021",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki mevcut literatürün kısıtlılıklarına dair tespitleri ve çalışmanın sunduğu veri setinin kapsamını (2009-2021, 5 farklı doküman türü) doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, mevcut bibliyografik veri setlerinin sınırlılıklarını ve kapsam eksikliklerini net bir şekilde açıklayarak soruya tam yanıt vermektedir."
+  },
+  {
+    "id": "tip_q022",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen HAI veri setinin kapsamı ve GitHub adresi ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan soruya doğrudan yanıt vererek spesifik ve ilgili bir kaynak havuzu önermektedir."
+  },
+  {
+    "id": "tip_q023",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta verilen tüm bilgiler kaynak metinlerdeki verilerle (RT-QuIC duyarlılık/özgüllük oranları, erken teşhis süresi ve tanısal değeri) tam olarak örtüşmektedir.",
+    "relevancy_puani": 3,
+    "relevancy_aciklama": "Cevap genel olarak CJD için RT-QuIC performansını başarıyla açıklasa da, soruda özel olarak belirtilen Heidenhain varyantına özgü tanısal verileri içermemektedir."
+  },
+  {
+    "id": "tip_q024",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen HvCJD'nin klinik özellikleri ve RT-QuIC teknolojisinin tanısal değeri ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen klinik tabloya uygun spesifik bir biyobelirteç yöntemini (RT-QuIC) doğru ve net bir şekilde tanımlamaktadır."
+  },
+  {
+    "id": "tip_q025",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan retrospektif ve prospektif çalışma bulgularını, yanlış pozitif oranlarını ve klinik geçerlilik konusundaki çekinceleri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, yapay zeka destekli DRS'nin klinik geçerliliğini hem akademik başarılar hem de pratik kısıtlamalar açısından kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q026",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen yapay zeka destekli tarama yöntemlerinin değerlendirilme süreçlerini (prospektif çalışmalar, istatistiksel metrikler, görüntü kalitesi ve uzman karşılaştırmaları) doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen dijital yöntemlerin başarısının hangi istatistiksel ve klinik metriklerle ölçüldüğünü kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q027",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta belirtilen tüm avantajlar (hayvan refahı, mortalite riski, cerrahi kolaylık ve veri kalitesi) kaynak metinlerdeki 'Conclusion' ve 'Background' bölümleriyle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruya doğrudan yanıt vererek iğne elektrotların cerrahi kolaylık, hayvan refahı ve veri kalitesi üzerindeki avantajlarını kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q028",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki bilgileri doğru bir şekilde yansıtmaktadır; iğne elektrotların cerrahi süreyi kısalttığı, beyin hasarını azalttığı ve vida/delme işlemlerini ortadan kaldırdığı metinde açıkça belirtilmiştir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen cerrahi süreyi kısaltma ve doku hasarını azaltma kriterlerini karşılayan alternatif teknikleri net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q029",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan in vitro (bağlanma, inhibisyon, reseptör blokajı) ve in vivo/preklinik (güvenlik, farmakolojik profil) verileri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem in vitro hem de in vivo farmakolojik özellikleri detaylı ve soruyla tam uyumlu bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q030",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan SPY002 ve SPY072 antikorlarının özelliklerini, etki mekanizmalarını ve klinik geliştirilme amaçlarını doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen DR3 reseptör yolunu hedefleyen spesifik biyolojik tedavi yöntemlerini ve bunların özelliklerini tam olarak açıklamaktadır."
+  },
+  {
+    "id": "tip_q031",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilimsel bulgularla (bakırın H224 kalıntısına koordinasyonu, format bağımlı hassasiyet ve EDTA ile ön koşullandırmanın önemi) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan soruyu mekanizması, yapısal etkisi ve geliştirilebilirlik üzerindeki sonuçlarıyla birlikte tam ve teknik olarak doyurucu bir şekilde yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q032",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan metalik safsızlıkların etkileri, yüksek konsantrasyonlu formülasyonlardaki fiziksel/kimyasal riskler ve laboratuvar ekipmanlarından kaynaklanan yapay bozulma süreçleri ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, metalik safsızlıkların protein stabilitesi, fiziksel özellikleri ve üretim süreçleri üzerindeki etkilerini kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q033",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki 'relational continuity'nin diğer iki türle olan ilişkisini ve temel rolünü doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, relational continuity kavramını tanımlayıp diğer iki kavramla olan fonksiyonel ilişkisini net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q034",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki 'Implications for practice and policy' ve 'Future research' bölümlerinde yer alan önerilerle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem yapısal hem de ilişkisel stratejiler sunarak sorudaki zorluklara yönelik kapsamlı ve uygulanabilir çözüm önerileri getirmektedir."
+  },
+  {
+    "id": "tip_q035",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen protokolün amacını, yöntemini (eşli alikot tasarımı), ölçülen parametreleri ve gözlem süresini doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, PTBM uygulanmış PRP'nin fizikokimyasal özelliklerini değerlendirmek için kullanılan ex vivo protokolünü, ölçülen parametreler ve çalışma tasarımı ile birlikte eksiksiz açıklamaktadır."
+  },
+  {
+    "id": "tip_q036",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen ölçüm parametrelerini, zaman aralıklarını ve yöntemin sınırlılıklarını doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan fiziksel ve kimyasal değişimlerin hangi yöntemlerle ve nasıl bir zaman diliminde ölçülebileceğini net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q037",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki bulgular ve sonuç bölümüyle tam uyumludur; IOE'nin NGT'ye göre avantajları ve mekanizması metinlerde açıkça belirtilmiştir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen hasta grubunda oro-özofageal beslenmenin klinik sonuçlarını net, kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q038",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan IOE ve NGT karşılaştırmalarını, trakeostomi tüpünün çıkarılması ve beslenme üzerindeki etkilerini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, kafa travması sonrası uzun süreli bilinç kapalılığı olan bireylerde beslenme yöntemlerinin trakeostomi tüpünden kurtulma süreci üzerindeki etkisini doğrudan ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q039",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan meta-analiz sonuçlarını, istatistiksel bulguları ve çalışma yazarlarının vardığı sonuçları doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, düşük NIHSS skorlu VBAO vakalarında EVT ve BMT karşılaştırmasına dair klinik bulguları, fonksiyonel sonuçlar ve güvenlik verileriyle birlikte eksiksiz bir şekilde özetlemektedir."
+  },
+  {
+    "id": "tip_q040",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde sunulan meta-analiz bulgularını, metodolojik kısıtlamaları ve klinik çıkarımları doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hafif seyreden arka dolaşım felcinde cerrahi (endovasküler) müdahale ile ilaç tedavisini karşılaştıran güncel kanıtları ve bunların kısıtlılıklarını net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q041",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan klinik vaka sonuçları ve literatür verileriyle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan klinik durumu doğrudan ele almakta ve mekanik trombektominin güvenliğine dair hem vaka örneği hem de genel literatür bilgisiyle net bir yanıt sunmaktadır."
+  },
+  {
+    "id": "tip_q042",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen mekanik trombektomi yönteminin antikoagülasyona alternatif olarak kullanılması ve güvenliğine dair bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan soruya doğrudan yanıt vererek antikoagülanın kullanılamadığı durumlarda mekanik trombektominin bir seçenek olduğunu net bir şekilde belirtmektedir."
+  },
+  {
+    "id": "tip_q043",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan manik ve depresif dönemlere dair fonksiyonel mimari, SMN/DMN dengesizliği ve çevreyle etkileşim/kopuş teorilerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, bipolar bozukluğun manik ve depresif dönemlerindeki içsel beyin aktivitesi örüntülerini fonksiyonel ağlar (SMN ve DMN) üzerinden teknik ve açıklayıcı bir şekilde yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q044",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan mani ve depresyonun beyin hiyerarşisindeki zıt kutuplaşma teorisini ve bunun davranışsal sonuçlarını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, duygudurum bozukluklarındaki zıt davranışsal değişimleri beynin hiyerarşik organizasyonundaki (sensorimotor vs. asosiyatif korteks) kutuplaşma üzerinden net ve doğrudan açıklamaktadır."
+  },
+  {
+    "id": "tip_q045",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde özetlemiş ve tanımlamaları kaynakla uyumlu olarak yapmıştır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, üç palmitoilasyon türü arasındaki kimyasal farkları ve bu modifikasyonların protein fonksiyonları üzerindeki etkilerini tam ve öz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q046",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan zDHHC hedefli PROTAC'lar, APT inhibitörleri ve ilaç yeniden konumlandırma stratejileri gibi bilgileri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan genel mekanizmayı spesifik bir örnekle (protein palmitoylasyonu) destekleyerek ve tedavi yöntemlerini detaylandırarak tam ve tatmin edici bir şekilde yanıtlamıştır."
+  },
+  {
+    "id": "tip_q047",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan cMSC-EV'lerin RGC hayatta kalması, aksonal koruma, PI3K/AKT yolağı aktivasyonu ve TGF-beta ekspresyonu üzerindeki etkilerine dair bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan konuyu mekanizmalarıyla birlikte tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q048",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta yer alan tüm bilgiler, kaynak metinlerdeki hücre dışı veziküllerin (EV) rejeneratif potansiyeli ve MSC kaynaklı EV'lerin özellikleri ile doğrudan örtüşmektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen hücresel salgı türünü (hücre dışı veziküller) ve bunların tedavi edici mekanizmalarını net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q049",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan HSC'lerin inaktif durumu, aktivasyon süreci ve fibrozisteki temel rolü hakkındaki bilgileri tam olarak yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, HSC'lerin inaktif durumunu, aktivasyon sürecini ve fibrozis oluşumundaki temel rollerini eksiksiz ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q050",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen VA-SNEDDS teknolojisini, çalışma mekanizmasını ve hedefini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen karaciğerdeki aşırı hücre dışı matris birikimini engellemeye yönelik ağız yoluyla alınan spesifik bir ilaç taşıma teknolojisini (VA-SNEDDS) detaylı ve ilgili bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q051",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen EGCG-NP'lerin HO-1/S100A10 ekseni üzerindeki baskılayıcı etkisini, mekanizmasını ve sonuçlarını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, EGCG yüklü nanopartiküllerin HO-1/S100A10 yolu üzerinden reaktif astrositleri nasıl baskıladığını mekanik süreçleriyle birlikte tam olarak açıklamaktadır."
+  },
+  {
+    "id": "tip_q052",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan PPAR-γ aktivasyonu, inflamasyon modülasyonu, oksidatif stresin baskılanması ve ferroptozun inhibisyonu gibi bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen biyolojik süreçleri (PPAR-γ aktivasyonu, inflamatuar yanıtlar, ferroptoz ve lipid peroksidasyonu) net ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q053",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan biyokimyasal veriler (IL-1β, IL-6, MDA), histopatolojik bulgular ve PPAR-γ aktivasyonunun mekanizmalarına dair bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, pioglitazonun etki mekanizmasını, biyokimyasal belirteçleri ve nöroprotektif süreçleri detaylandırarak soruyu tam ve net bir şekilde yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q054",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan pioglitazonun SAH sonrası erken beyin hasarı üzerindeki koruyucu etkilerini, inflamatuar ve oksidatif belirteçler ile histopatolojik bulgular ışığında doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen doku harabiyetini azaltmak için araştırılan spesifik ilacı (pioglitazon) ve etkilerini net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q055",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan kapasite geliştirme müdahalelerinin kapsamı, kavramsal belirsizlikler ve Kabeer'in teorik çerçevesi hakkındaki bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen teorik yaklaşımları ve kavramsal çerçeveyi net bir şekilde tanımlayarak soruyu tam olarak yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q056",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde yansıtmakta olup, metinle çelişen veya metinde bulunmayan herhangi bir iddia içermemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem ölçüm yöntemlerini hem de kullanılan kuramsal çerçeveleri sorunun kapsamına uygun şekilde detaylı ve net bir biçimde açıklamaktadır."
+  },
+  {
+    "id": "tip_q057",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki tanımlamalarla tam uyumludur ve iki kavram arasındaki yapısal farkı doğru bir şekilde açıklamaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, her iki kavramı tanımlayarak aralarındaki yapısal ve yöntemsel farkları net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q058",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta yer alan tüm bilgiler, kaynak metinlerdeki doğal nanotaşıyıcıların koruyucu, kontrollü salım, hedefleme ve toksisite azaltma özelliklerine dair ifadelerle tam olarak örtüşmektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, doğal kaynaklı taşıyıcıların biyoyararlanım, çözünürlük ve hedefleme gibi temel sorunları nasıl çözdüğünü kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q059",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan klinik bulgular, yan etki oranları ve tedaviye dair gözlemlerle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, AOID hastalarında linezolid kullanımının hem etkinliğini hem de tolerabilite sorunlarını klinik verilerle net ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q060",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan klinik çalışma verileriyle (remisyon oranları, nüks süreleri ve tedavi ihtiyacı) tam uyumludur.",
+    "relevancy_puani": 3,
+    "relevancy_aciklama": "Cevap mevcut tedavi başarısızlığına dair veriler sunsa da, soruda özellikle vurgulanan 'alternatif ilaç protokollerinin' başarı oranlarına dair spesifik bir bilgi içermemektedir."
+  },
+  {
+    "id": "tip_q061",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki bulguları (IEAA ve UIA arasındaki negatif ilişki, diğer değişkenlerin anlamsızlığı ve yaşlanmanın IA riski üzerindeki etkisi) doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem DNA metilasyonu ile tahmin edilen fenotiplerin hem de telomer uzunluğunun IA riski üzerindeki etkisini bilimsel bulgular ışığında net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q062",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan MR çalışmasının bulgularını ve yöntemini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, biyolojik yaşlanma göstergeleri ile beyin anevrizmaları arasındaki genetik bağlantıyı metodolojik ve biyolojik parametreler üzerinden doğrudan açıklamaktadır."
+  },
+  {
+    "id": "tip_q063",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta yer alan tüm bilgiler kaynak metinlerdeki bulgularla birebir örtüşmektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen perioperatif faktörleri (sapma açısı, yaş, cerrahi başarı) net ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q064",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki bulgularla (preoperatif/postoperatif sapma açısı, yaş, cerrahi başarı durumu) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen temel belirleyicileri net, kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q065",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan mekanizmalarla (hemodinamik iyileşme, ATP üretimi, nitrik oksit salınımı ve siliyer kas desteği) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, RLRL terapisinin etki mekanizmasını hem hücresel hem de fizyolojik düzeyde açıklayarak soruyu tam ve net bir şekilde yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q066",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen RLRL terapisinin invaziv olmayan bir yöntem olduğu, göz yorgunluğunu azalttığı ve akomodasyonu iyileştirdiği bilgilerini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen kriterlere uygun olarak invaziv olmayan bir yöntemi tanımlamış ve odaklanma yeteneği ile göz yorgunluğu üzerindeki etkilerini açıklamıştır."
+  },
+  {
+    "id": "tip_q067",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde özetlemiş ve metinle çelişen herhangi bir ifade içermemektedir.",
+    "relevancy_puani": 4,
+    "relevancy_aciklama": "Cevap mesane ve bası yaraları konularını kapsamlı ele alsa da, soruda yer alan nörojenik bağırsak yönetimine dair herhangi bir bilgi içermemektedir."
+  },
+  {
+    "id": "tip_q068",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan disiplinler arası yaklaşım, komplikasyon yönetimi ve gelecekteki tedavi hedefleriyle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, omurilik zedelenmesi sonrası uzun dönemli sorunları disiplinler arası bir yaklaşımla ele almış ve hem mevcut yönetim stratejilerini hem de gelecekteki tedavi vizyonunu kapsamlı bir şekilde açıklamıştır."
+  },
+  {
+    "id": "tip_q069",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde özetlemekte olup metinle çelişen veya metin dışı herhangi bir iddia içermemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, NSAID-peptit hidrojel sistemlerinin oküler inflamasyon tedavisindeki rolünü, avantajlarını ve mekanizmasını kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q070",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan NSAİİ kullanımı, kortikosteroid yan etkileri ve supramoleküler hidrojel sistemlerinin (gel-sol-gel geçişi, tutunma, biyoyararlanım) özellikleriyle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem kortikosteroidlere alternatif ilaç grubunu hem de göz yüzeyindeki hızlı temizlenme sorununu çözen taşıyıcı sistem teknolojisini tam olarak açıklamaktadır."
+  },
+  {
+    "id": "tip_q071",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan miRNA'ların oksidatif stres üzerindeki çift yönlü (pozitif ve negatif) düzenleyici rolünü, koruyucu ve patolojik etkilerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, miRNA'ların oksidatif stres üzerindeki düzenleyici rolünü hem koruyucu hem de patolojik mekanizmalar açısından net ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q072",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan miRNA'ların preeklampsi üzerindeki çift yönlü (koruyucu ve patojenik) etkilerini ve belirtilen gen hedeflerini (PTEN, FOXO3, SIRT1) doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, genetik belirteçlerin (miRNA'lar) hedef genler ve biyolojik süreçler üzerinden hücre içi hasarı nasıl yönettiğini mekanistik bir yaklaşımla tam olarak açıklamaktadır."
+  },
+  {
+    "id": "tip_q073",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan triple-component modelin içeriği, uygulama yöntemi ve klinik benzerlikleri (morfoloji, süre, anjiyojenik faktörler) ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, yöntemin insan patolojik özelliklerini hangi mekanizmalar ve klinik bulgularla yansıttığını detaylı ve tam olarak açıklamaktadır."
+  },
+  {
+    "id": "tip_q074",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan CSDH modelleri (üç bileşenli sistem ve Sağıroğlu et al. tarafından kullanılan iki aşamalı kan enjeksiyonu modeli) ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, ileri yaştaki hastalarda görülen beyin zarı kanamalarına yönelik güncel hayvan modellerini ve kullanılan teknikleri detaylı ve soruyla tam uyumlu şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q075",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan p38 MAPK aktivasyonu, hücre canlılığının azalması, apoptoz tetiklenmesi ve SB203580 inhibitörünün etkileri ile ilgili bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, RTA-408'in hepatosellüler karsinom üzerindeki etkisinde p38 yolağının mekanik rolünü ve bu etkinin inhibitörler aracılığıyla nasıl doğrulandığını net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q076",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen p38 aktivasyonu, NRF2 ve otofaji etkileşimi ile bu süreçlerin kanser hücresi üzerindeki ölümcül etkilerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen biyolojik mekanizmayı (p38 MAPK, NRF2 ve otofaji etkileşimi üzerinden) net ve teknik bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q077",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan bilgileri doğru bir şekilde yansıtmakta olup metinle çelişen veya metin dışı herhangi bir iddia içermemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, Balint gruplarının hekimlerin empatik becerileri üzerindeki etkisini hem teorik hem de bilimsel bulgularla kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_q078",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Balint gruplarının tanımı, tarihçesi, yapısı ve işleyişi ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, tıp uzmanlarının duygusal süreçlerini analiz etmelerini sağlayan temel grup temelli eğitim yaklaşımını (Balint grupları) doğru tanımlamış ve işleyişine dair yeterli detay sunmuştur."
+  },
+  {
+    "id": "tip_q079",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan istatistiksel veriler ve karşılaştırmalı analiz sonuçlarıyla tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, AUB-HAS2 ve RCRI indekslerini performans, istatistiksel veriler ve klinik fayda açısından doğrudan karşılaştırarak soruyu tam olarak yanıtlamaktadır."
+  },
+  {
+    "id": "tip_q080",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen AUB-HAS2 indeksinin RCRI ile karşılaştırmalı analiz yöntemlerini ve çalışma tasarımını doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, alternatif bir değerlendirme aracının etkinliğinin nasıl test edileceğine dair metodolojik ve istatistiksel yöntemleri kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_m_t001",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta belirtilen tüm tedavi yaklaşımları (EGCG-NPs, NAC, DFX, siHO-1 ve siS100A10) kaynak metinlerde açıkça ifade edilmiştir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen hem nanopartikül hem de ilaç bazlı nöroprotektif yaklaşımları örneklerle kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_m_t002",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki bilgileri doğru yansıtmakta ve metinde yer almayan akut inme konusundaki eksikliği de doğru bir şekilde belirtmektedir.",
+    "relevancy_puani": 3,
+    "relevancy_aciklama": "Cevap kanser hastalarındaki derin ven trombozu kısmına değinmiş ancak akut inme senaryosunu tamamen atlayarak sorunun yarısını yanıtsız bırakmıştır."
+  },
+  {
+    "id": "tip_m_t003",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan 'fail fast, fail cheap' yaklaşımı, yüksek verimli tarama platformları ve metal iyonlarının neden olduğu stabilite riskleri ile ilgili bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 4,
+    "relevancy_aciklama": "Cevap, farmakolojik özellikler ve safsızlıklar konusuna değinmiş ancak karmaşık antikor formatlarına özgü spesifik stratejilerin (örneğin; yarılanma ömrü optimizasyonu veya spesifik saflaştırma teknikleri) detayları eksik kalmıştır."
+  },
+  {
+    "id": "tip_m_t004",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta yer alan tüm bilgiler, kaynak metinlerdeki çoklu hedefli aptamer tasarımı, kombinasyon tedavileri, nanotaşıyıcı/eksozom kullanımı ve DNA nanoflower teknolojisi ile ilgili ifadelerle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen göz dokusunu koruma ve iltihabı azaltma stratejilerini güncel ve teknik yöntemlerle kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "tip_m_t005",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Balint eğitimi, PFA ve READ-Y modeli hakkındaki bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sağlık çalışanlarına yönelik empati ve psikolojik ilk yardım eğitim modellerini örneklerle ve içerikleriyle birlikte tam olarak açıklamaktadır."
+  },
+  {
+    "id": "tip_m_t006",
+    "domain": "tip",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki aktif hedefleme, pasif taşıma, ligand kullanımı ve uyarıcıya duyarlı sistemler hakkındaki bilgileri eksiksiz ve doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, kan-beyin bariyerini aşmak için kullanılan temel yöntemleri (aktif hedefleme, reseptör aracılı transsitoz, pasif taşıma ve uyarıcıya duyarlı sistemler) kapsamlı ve net bir şekilde açıklamaktadır."
+  }
+]

@@ -4,7 +4,7 @@ Makale toplama → dönüştürme → embedding → RAG (soru-cevap) uçtan uca 
 
 İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş **golden set**'lerle ölçülür; retrieval eşiği, **hibrit arama** (dense + BM25/RRF) ve **cross-encoder reranking** domain bazında kalibre edilir. Uygulama **çok kullanıcılıdır**: e-posta+şifre ya da Google ile giriş yapılır, oturum httpOnly cookie ile taşınır, her kullanıcı yalnızca kendi sohbetlerini görür ve kendi günlük soru kotasına sahiptir. Kullanıcı arayüzden bir **domain** seçebilir; seçim retrieval'a kod seviyesinde zorlanır, seçilmezse agent domain'i kendisi seçer. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı ayarlar panelinin admin sekmelerinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
 
-**Faz durumu:** A (ölçüm altyapısı) · B (kaynak sözleşmesi + ikinci domain) · C (retrieval kalitesi: hibrit arama, reranking, sorgu ayrıştırma) · D (çok-domain UX + kullanıcı hesapları) **tamamlandı**. Sırada Faz E var.
+**Faz durumu:** A (ölçüm altyapısı) · B (kaynak sözleşmesi + ikinci domain) · C (retrieval kalitesi: hibrit arama, reranking, sorgu ayrıştırma) · D (çok-domain UX + kullanıcı hesapları) **tamamlandı**. Şu an **Faz C-revize**: mevcut üç domain'de (`ai_tech`, `engineering`, `tip`) retrieval kalitesinin kalibrasyonu ve ölçümü — C-R1/C-R2/C-R3 kapandı, C-R4 (citation-level grounding) ve C-R5 (chunk/embedding re-tuning) sürüyor. Özet rapor: **`FAZ_C_REVIZE_OZET.md`**, sıra notu: `Continue.md`.
 
 ---
 
@@ -646,12 +646,21 @@ Sekme listesi frontend'de sadece **görünürlük** kararıdır; asıl yetki kon
 
 ### Retrieval Değerlendirmesi (`golden_eval/`)
 
-Retrieval kalitesi "iyi görünüyor" ile değil, ölçülerek takip edilir. Git'te dondurulmuş **iki** golden set var:
+> Bu bölüm **araç referansıdır**: hangi modül ne yapar, hangi bayrak ne işe yarar. Faz C-revize'de yapılan ölçümlerin sonuçları, sayıları ve verilen kararların gerekçeleri (eşik kalibrasyonu, eval set genişlemesi, faithfulness/relevancy, HyDE A/B) ayrı bir belgede: **`FAZ_C_REVIZE_OZET.md`**.
 
-| Dosya | Soru | Dağılım | Domain | Ne zaman |
-|---|---|---|---|---|
-| `golden_set.jsonl` | **109** (94 pozitif) | 40 lexical · 39 semantic · 15 multi_doc · 15 negative | `ai_tech` | Faz A0 |
-| `golden_set_engineering.jsonl` | **40** (35 pozitif) | 15 lexical · 15 semantic · 5 multi_doc · 5 negative | `engineering` | Faz B4 |
+Retrieval kalitesi "iyi görünüyor" ile değil, ölçülerek takip edilir. Faz C-revize'den (C-R2) beri git'te dondurulmuş **birleşik** bir golden set var — `golden_set.jsonl`, **296 soru** (271 pozitif):
+
+| Küme | ID öneki | Soru | Ne zaman |
+|---|---|---|---|
+| `ai_tech` | `at_` | **109** | Faz A0 |
+| `engineering` | `eng_` | **40** | Faz B4 |
+| `engineering` — dal bazlı (5 daldan 10'ar: yazilim / robotik_mekatronik / malzeme / elektrik_elektronik / bilgisayar_muhendisligi) | `eng_{dal}_` | **50** | Faz C-revize |
+| `tip` | `tip_` | **91** | Faz B0 |
+| çapraz-domain (`domain = null`, `domain_cifti` ile iki domain birden) | `cross_` | **6** | Faz C-revize |
+
+Tip dağılımı: 120 lexical · 119 semantic · 32 multi_doc · 25 negative. Domain başına ayrı koşum için `golden_set_engineering.jsonl` / `golden_set_tip.jsonl` de duruyor.
+
+> **ID önekleri kozmetik değil.** `retriever_runner.py`'deki eval embed cache soru ID'sini anahtar olarak kullanıyor; setler birleştirilirken üç dosyada da `q001` bulunduğu için önek olmadan `ai_tech`'in `q001`'i `tip`'in `q001`'inin embedding'ini okuyacaktı ve ölçüm sessizce bozulacaktı.
 
 Negatif sorular korpusta karşılığı olmayan sorulardır — doğru davranışın *boş dönmek* olduğu durumları ölçer. Genel ortalamalar negatifler hariç tutularak alınır (negatifler recall/nDCG'yi yapay şişirir, MRR'yi yapay düşürür).
 
@@ -662,7 +671,11 @@ Negatif sorular korpusta karşılığı olmayan sorulardır — doğru davranı�
 | `run_eval.py` | CLI: rapor üretir, baseline yazar/karşılaştırır, `--gate` ile eşik altına düşerse exit code 1 verir |
 | `esik_sweep.py` | Eşik adaylarını karşılaştırır. Her soru için pgvector'a **bir kez** gidilir (`esik=0.0`), adaylar bu ham skorlar üzerinde Python'da filtrelenir — 8×109 retrieval yerine 109 retrieval |
 | `soru_uret.py` | Golden set **taslağı** üretir; çıktı doğrudan kullanılmaz, elle gözden geçirilir. `--domain` ile tek bir domain'den örnekler (filtresiz örnekleme ai_tech ağırlığı yüzünden engineering'i neredeyse hiç seçmiyordu), `--metin-uzunluk` ile LLM'e verilen karakter sayısını ayarlar (akademik makalelerde ilk ~2000 karakter yazar/kurum bilgisiyle dolu). İki prompt şablonu var — `PROMPT_HABER` ve `PROMPT_AKADEMIK` — ve `domain == "engineering"` ise akademik şablon **otomatik** seçilir: araştırmacı bir makaleyi yöntem/teknik terimle arar, "olay" ile değil |
-| `kontaminasyon_analizi.py` | Domain filtresi **yokken** top-10 sonucun ne kadarının yanlış domain'den geldiğini doğrudan sayar (tip bazında: toplam slot, engineering slot, oran, en az bir yabancı sonuç alan soru sayısı). recall/precision bunu ancak dolaylı gösteriyordu. Mevcut retrieval koduna dokunmaz, `retriever_runner`'ın index'ini kullanarak kendi retrieval'ını yapar |
+| `kontaminasyon_analizi.py` | Domain filtresi **yokken** top-10 sonucun ne kadarının yanlış domain'den geldiğini doğrudan sayar (tip bazında: toplam slot, yabancı slot, oran, en az bir yabancı sonuç alan soru sayısı). recall/precision bunu ancak dolaylı gösteriyordu. Mevcut retrieval koduna dokunmaz, `retriever_runner`'ın index'ini kullanarak kendi retrieval'ını yapar. C-revize'de hardcoded `"engineering"` yerine dinamik domain listesiyle çalışır hâle geldi |
+| `capraz_domain_uret.py` | (C-revize) İki domain'i birden gerektiren soru **taslağı** üretir: rastgele domain çiftleri seçip her aday için LLM ile alaka kontrolü yapar. 60 denemeden 6 kabul (%10) — rastgele iki domain'in kesişiminde çoğu zaman anlamlı soru yoktur |
+| `faithfulness_eval.py` | (C-revize) Sadakat (halüsinasyon) ve answer relevancy değerlendirme prompt'ları + fonksiyonları. Production'daki `chat/service.py` → `sadakat_kontrolu` **ayrı bırakıldı**: o, kullanıcının "doğrula" komutuyla tetiklediği canlı yol; bu, toplu/otomatik değerlendirme katmanı |
+| `faithfulness_run.py` | (C-revize) Toplu koşucu CLI (`--domain`, `--n`, `--top-k`, `--cikti`). Gerçek chunk metnini `retrieve_et(metin_de_dondur=True)` ile alır. **Uyarı:** agent'ın "çok-konulu sorguları ayrı ayrı ara" kuralını uygulamaz, tek birleşik sorgu atar — çapraz-domain sonuçları bu yüzden production'ı temsil etmez |
+| `tekil_sorgu_incele.py` | (C-revize) Tek bir sorgunun ya da `--ids` ile verilen soru kümesinin retrieval çıktısını (skorlar, dense/sparse kırılımı) elle incelemek için teşhis aracı |
 
 **`run_eval.py` bayrakları**
 
@@ -670,13 +683,14 @@ Negatif sorular korpusta karşılığı olmayan sorulardır — doğru davranı�
 |---|---|---|
 | `--golden-set` | `golden_set.jsonl` | Koşturulacak JSONL dosyası (engineering seti için yolu ver) |
 | `--top-k` | `10` | Retriever'dan kaç aday çekilsin |
-| `--esik` | `0.5` | Cosine skor eşiği; altında kalan sonuçlar elenir |
+| `--esik` | `None` | Cosine skor eşiği; altında kalan sonuçlar elenir. **Verilmezse** her soru kendi domain'inin `domains.yml`'deki `esik` değeriyle koşar (C-revize'de eklenen sentinel — tek bir global eşik artık üç domain için de yanlış olurdu). Sayı verilirse tüm domain'lerde o değer zorlanır |
 | `--baseline-kaydet` | kapalı | Özet metrikleri `baselines/<tarih>_<etiket>_baseline.json` olarak dondurur |
 | `--karsilastir <yol>` | — | Verilen baseline dosyasıyla metrik metrik delta tablosu basar |
 | `--domain-filtresiz` | kapalı | Golden set kayıtlarındaki `domain` etiketini yok sayar, filtresiz/karma korpus retrieval yapar (B4-0, B4-1 ölçümleri için) |
 | `--etiket <ad>` | — | Baseline dosya adına eklenir (örn. `c1-engineering-oto`) |
 | `--hibrit-mod {dense,hibrit,otomatik}` | `dense` | C1 arama modu. `dense` = dense-only; `hibrit` = tüm sorularda **zorla** dense+BM25/RRF; `otomatik` = `domains.yml`'deki `hibrit_kullan` bayrağına göre domain başına karar |
 | `--rerank-mod {kapali,acik,otomatik}` | `kapali` | C2 rerank modu. `kapali` = rerank yok; `acik` = tüm sorularda **zorla** cross-encoder rerank; `otomatik` = `domains.yml`'deki `rerank_kullan` bayrağına göre domain başına karar |
+| `--hyde` | kapalı | (C-revize) Soru yerine, sorudan üretilen **hipotetik cevabın** embedding'iyle arar. Ölçüm amaçlı; production'da **yok** — A/B sonucu net kazanç vermediği için entegre edilmedi (bkz. `FAZ_C_REVIZE_OZET.md` §6). Embed cache anahtarı `{soru_id}:hyde` olarak ayrıdır |
 | `--gate <deger>` | — | `recall@5` bu değerin altındaysa exit code 1 (regresyon kapısı) |
 | `--detay` | kapalı | `recall@5 = 0` olan başarısız soruları beklenen/dönen linkler ve skorlarla listeler |
 
@@ -691,11 +705,24 @@ python -m golden_eval.run_eval --golden-set golden_eval/golden_set_engineering.j
 python -m golden_eval.run_eval --hibrit-mod otomatik --rerank-mod otomatik \
        --etiket c2-aitech-oto --baseline-kaydet                        # production davranışı
 python -m golden_eval.run_eval --gate 0.75                            # regresyon kapısı
-python -m golden_eval.esik_sweep                                      # eşik adaylarını karşılaştır
+python -m golden_eval.esik_sweep --domain engineering                  # tek domain için eşik taraması
 python -m golden_eval.kontaminasyon_analizi                           # domain karışması ölçümü
+python -m golden_eval.faithfulness_run --domain tip --n 90 \
+       --cikti golden_eval/faithfulness_tip.json                      # sadakat + relevancy toplu ölçüm
+python -m golden_eval.tekil_sorgu_incele --ids eng_q018,tip_q004      # tek soru teşhisi
 ```
 
-**Güncel baseline'lar** (2026-08-17, `esik=0.5`, `top_k=10`):
+> `--karsilastir` yolu **`golden_eval/baselines/...`** ile başlar (backend kökünden koşulduğunda). `eval/baselines/...` diye bir dizin yok.
+
+**Güncel baseline** (2026-08-31 itibarıyla referans alınan koşum):
+
+| Baseline dosyası | Set | Mod | recall@5 | MRR | precision@5 | nDCG@5 | boş dönme |
+|---|---|---|---|---|---|---|---|
+| `2026-08-30_esik-07-296-set` | `golden_set.jsonl` (296 soru, 4 küme) | domain-özel eşik (`--esik` verilmedi) + hibrit/rerank **otomatik** | **0.9440** | **0.9121** | 0.6449 | 0.9093 | **0.88** |
+
+Faz C-revize'de yapılan eşik kalibrasyonu sonrası domain eşikleri: `ai_tech` 0.6 (değişmedi), `engineering` **0.5 → 0.7**, `tip` **0.5 → 0.7**. Takas ölçülerek verildi — recall kaybı ~%4–8'e karşılık boş dönme oranı %80–92; kontaminasyon analizi de negatif sorulardaki yabancı-domain sızıntısını %58.40'tan %0.00'a düşürdü. Gerekçenin tamamı: **`FAZ_C_REVIZE_OZET.md` §2**.
+
+**Faz C baseline'ları** (2026-08-17, `esik=0.5`, `top_k=10` — tarihsel karşılaştırma için duruyor):
 
 | Baseline dosyası | Set | Mod | recall@5 | MRR | precision@5 | nDCG@5 |
 |---|---|---|---|---|---|---|

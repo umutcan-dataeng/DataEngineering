@@ -1,0 +1,767 @@
+[
+  {
+    "id": "eng_q001",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen LLM destekli dinamik analiz sürecini, aşamalarını ve çalışmanın temel bulgusu olan entegrasyon zorluğunu doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, Autoware üzerinde LLM destekli dinamik analiz sürecini teknik adımlarıyla net ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q002",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki bulgularla (özellikle build-integration failure taxonomy ve %80'lik derleme hatası oranı) tam uyumludur.",
+    "relevancy_puani": 4,
+    "relevancy_aciklama": "Cevap, teknik engellere odaklanarak soruyu büyük ölçüde yanıtlamaktadır ancak güvenlik açıklarının doğrulanması bağlamındaki spesifik zorlukları daha derinlemesine detaylandırabilirdi."
+  },
+  {
+    "id": "eng_q003",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan SiriusDeliver'ın hiyerarşik yapısı ve orkestrasyon süreci hakkındaki bilgileri doğru ve eksiksiz bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan yapının veri ambarı görevlerinin orkestrasyonundaki rolünü ve işleyiş mekanizmasını net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q004",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde anlatılan SiriusDeliver sisteminin temel mimarisini ve işlevlerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen otomasyon ve mühendislik eforunu azaltma hedeflerine yönelik teknik bir mimari yaklaşımı net ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q005",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen metodolojiyi (SOTorrent kullanımı, Siamese+ ile indeksleme, revizyon karşılaştırmaları ve popülarite analizi) doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, SOTorrent ve Siamese+ araçlarının kullanım sürecini ve analiz yöntemini sorulan soruya uygun şekilde kapsamlı ve net bir biçimde açıklamaktadır."
+  },
+  {
+    "id": "eng_q006",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki verilerle (düzenleme oranları, mekanizma eksikliği ve öneri) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem takip mekanizmasının eksikliğini hem de farklı dillerdeki düzenleme oranlarını vererek sorunun her iki kısmını da tam olarak yanıtlamaktadır."
+  },
+  {
+    "id": "eng_q007",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki 'Proposed Approach' ve 'Implementation and Rationale' bölümlerinde anlatılan kural tabanlı yaklaşımı ve uygulama yöntemini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, kural tabanlı yaklaşımın sembolik yürütme sürecine nasıl entegre edildiğini ve yanlış pozitifleri nasıl azalttığını teknik olarak doğru ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q008",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen hatalı uyarıların (false positives) azaltılmasına yönelik kural tabanlı yaklaşım ve algoritma geliştirme önerileriyle tam uyumludur.",
+    "relevancy_puani": 4,
+    "relevancy_aciklama": "Cevap, hatalı uyarıları azaltmaya yönelik teknik yaklaşımlara değinerek soruyu büyük ölçüde yanıtlıyor ancak daha kapsamlı yöntemler (örneğin; bağlamsal analiz veya yapay zeka entegrasyonu) eklenebilirdi."
+  },
+  {
+    "id": "eng_q009",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen N2NMatcher'ın hiyerarşik çizge sinir ağı kullanımını, çapa tahmin sürecini ve bu tahminlerin modül ayrıştırma üzerindeki etkisini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, N2NMatcher'ın hiyerarşik yapısını ve bu yapının fonksiyon içi yerleştirme etkilerini yönetmek için çapa tabanlı bölgeler oluşturma sürecini teknik olarak tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q010",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan çapa tabanlı, kümeleme tabanlı yöntemleri ve N2NMatcher yaklaşımını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen teknik zorluklara yönelik geliştirilen yöntemleri (çapa tabanlı, kümeleme tabanlı ve grafik sinir ağları) doğru ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q011",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan 'for loops were associated with the lowest visual effort in our tasks' ifadesiyle tam olarak örtüşmektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen kriterlere göre en az görsel çaba gerektiren yöntemi net bir şekilde tanımlamaktadır."
+  },
+  {
+    "id": "eng_q012",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde sunulan 32 katılımcılı göz izleme çalışmasının bulgularını ve sonuçlarını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan deneysel çalışma türünü net bir şekilde tanımlamakta ve bilişsel yük ile odaklanma zorluklarına dair spesifik bulguları içermektedir."
+  },
+  {
+    "id": "eng_q013",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen üç temel yöntemi (Rule-Guided Dispatch, Grounded File Review ve Independent Reflection) doğru bir şekilde tanımlamış ve bunların işlevlerini metne sadık kalarak özetlemiştir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen üç temel yöntemi net bir şekilde tanımlayarak soruyu tam ve eksiksiz yanıtlamıştır."
+  },
+  {
+    "id": "eng_q014",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan OpenCodeReview ve benzeri sistemlerin deterministik mühendislik, asimetrik bilgi sınırları ve yapılandırılmış inceleme yaklaşımları hakkındaki bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen tutarsızlık ve kaynak tüketimi sorunlarına yönelik teknik ve yapısal çözüm yaklaşımlarını doğrudan ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q015",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen Memoir mimarisini, bellek seviyelerini ve çalışma prensiplerini (bellek oluşturma, doğrulama ve evrim süreçleri) doğru ve tutarlı bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, Memoir çerçevesinin anlamsal belleği nasıl yapılandırdığını ve bu yapıyı hatalı pozitifleri azaltmak için nasıl kullandığını teknik detaylarıyla tam olarak açıklamaktadır."
+  },
+  {
+    "id": "eng_q016",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Memoir çerçevesinin çalışma prensiplerini, modüllerini ve sürekli öğrenme mekanizmasını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen yanlış alarm filtreleme yöntemini (LLM, anlamsal bellek ve sürekli öğrenme) teknik ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q017",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen specification-first protokolünün işleyişini, denetim döngülerini ve yakınsama kriterini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 3,
+    "relevancy_aciklama": "Cevap specification-first yaklaşımını genel hatlarıyla açıklasa da, büyük ölçekli kod tabanlarında mimari değişmezlerin (architectural invariants) nasıl doğrulanacağına dair spesifik teknik yöntemlere veya araçlara değinmiyor."
+  },
+  {
+    "id": "eng_q018",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler boş olduğu için cevabın bilgi bulunamadığını belirtmesi doğrudur.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan teknik soruya herhangi bir çözüm veya yöntem sunmak yerine bilgi eksikliği beyan ederek soruyu yanıtsız bırakmıştır."
+  },
+  {
+    "id": "eng_q019",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen Pseudo2Code Agentic Framework'ün işleyişi, amacı ve sağladığı faydalarla tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, çerçevenin sözde kod kullanımını nasıl bir akıl yürütme aracı olarak konumlandırdığını ve kod üretim sürecine etkilerini net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q020",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Pseudo2CodeQA benchmark'ının kapsamı, görev sayısı ve amacı ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan soruya doğrudan ve teknik açıdan uygun bir değerlendirme seti önererek tam yanıt vermektedir."
+  },
+  {
+    "id": "eng_q021",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen GraphAlignCoder'ın çalışma prensibini, grafiklerin oluşturulması, hizalanması, eğitim hedefleri ve konsolidasyon aşamalarıyla doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen iki grafik yapısının nasıl entegre edildiğini ve eğitim sürecindeki işlevsel rollerini teknik detaylarıyla tam olarak açıklamaktadır."
+  },
+  {
+    "id": "eng_q022",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan biçimsel doğrulama, teorem ispatlayıcılar (Rocq, Lean, Isabelle) ve Floyd-Hoare mantığı gibi kavramları doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen mantıksal hataları engelleme ve doğruluğu kanıtlama ihtiyacına yönelik biçimsel doğrulama ve teorem ispatlayıcıları gibi doğru teknik yöntemleri kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q023",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen 23 test deseninin kapsamını (fikstür, veri, hedef, doğrulama) ve test seviyelerini (birim, modül, entegrasyon) doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 3,
+    "relevancy_aciklama": "Cevap taksonominin kapsadığı boyutları (test desenleri ve seviyeleri) belirtse de, soruda istenen taksonominin temel boyutlarını (örneğin; test edilen yetenekler veya ajan bileşenleri gibi) tam olarak detaylandırmamaktadır."
+  },
+  {
+    "id": "eng_q024",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen otonom araç yazılımı doğrulama süreçleri, test stratejileri ve sektördeki eksikliklerle (standart metriği eksikliği, test altyapısı sorunları vb.) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, otonom araç yazılımlarının doğrulanmasındaki temel eksiklikleri ve test stratejilerini kapsamlı ve doğrudan bir şekilde ele almaktadır."
+  },
+  {
+    "id": "eng_q025",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen CAPRI iş akışını, ikili kabul kuralını (Build ve Conforms) ve sistemin yetkisiz değişiklikleri nasıl denetlediğini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, CAPRI sisteminin edit sözleşmelerini kullanarak yetkisiz değişiklikleri nasıl kısıtladığını ve denetlediğini teknik detaylarıyla tam olarak açıklamaktadır."
+  },
+  {
+    "id": "eng_q026",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler model tabanlı test üretimi ve LLM'lerin bu süreçteki performansına odaklanmaktadır; otomatik kod düzeltme doğrulama mekanizmalarına dair spesifik bir yöntem sunulmamıştır.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan teknik soruya herhangi bir çözüm önerisi veya yöntem sunmayıp doğrudan bilgi eksikliği beyan ettiği için yetersizdir."
+  },
+  {
+    "id": "eng_q027",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen COINS çerçevesinin çalışma prensibini, test durumları (pozitif/negatif) kullanımını ve spesifikasyon kalitesine odaklanma amacını doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, COINS çerçevesinin Rocq tabanlı değerlendirme sürecindeki yöntemini, test durumları ve kanıtlama yükümlülükleri üzerinden teknik ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q028",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler boş olduğu için cevabın kaynaklarda bilgi bulunamadığını belirtmesi doğrudur.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan soruya doğrudan yanıt vermek yerine bilgi eksikliğini belirterek konuyu geçiştirmektedir."
+  },
+  {
+    "id": "eng_q029",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen çok aşamalı kürasyon sürecini, testlerin manuel gözden geçirilmesini ve problem tanımlarının yeniden yazılmasını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, SWE-Bench ProMax'teki kürasyon sürecinin aşamalarını ve yöntemlerini soruyla tam uyumlu şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_q030",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan SWE-Bench ProMax'in geliştirilme gerekçeleri, uzman kürasyonu, kapsam genişliği ve karmaşıklık kriterleri ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, karmaşık ve çok dosya içeren projelerde yapay zeka yeteneklerinin ölçülmesi için somut, metodolojik ve doğrudan çözüm önerileri sunmaktadır."
+  },
+  {
+    "id": "eng_e_m001",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen kural tabanlı yaklaşımı, bu yaklaşımın uygulama yöntemini ve hedef araçta bulunması gereken temel yetenekleri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 3,
+    "relevancy_aciklama": "Cevap sadece kural tabanlı yamalara odaklanmış, literatürde yaygın olan diğer yöntemlerden (örneğin; istatistiksel analiz, makine öğrenmesi veya kullanıcı geri bildirimi) bahsetmediği için eksik kalmıştır."
+  },
+  {
+    "id": "eng_e_m002",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen COINS çerçevesi, formal kanıt asistanları (Rocq, Lean, Isabelle) ve Floyd-Hoare mantığına dayalı doğrulama yöntemlerini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen formal yöntemleri (kanıt asistanları, Floyd-Hoare mantığı vb.) doğru ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_e_m003",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta belirtilen tüm benchmarklar (SWE-RPG, SWE-bench, RACE-bench, Dialogue SWE-Bench, SWE-bench Science, Pseudo2CodeQA ve HumanEval) kaynak metinlerde geçmektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen benchmark örneklerini kapsamlı bir şekilde listelemiş ve bu araçların kullanım amacını doğru bir şekilde açıklamıştır."
+  },
+  {
+    "id": "eng_e_m004",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta belirtilen göz izleme, EEG, nitel yöntemler ve öğrenci-profesyonel karşılaştırmalı deneyler kaynak metinlerdeki ilgili çalışmalarda (örn. [19], [41], [50], [17]) açıkça yer almaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, yazılımcıların kod okuma ve anlama süreçlerini inceleyen temel ampirik yöntemleri kapsamlı ve doğru bir şekilde listelemektedir."
+  },
+  {
+    "id": "eng_e_m005",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen 'always-loaded constitution', operasyonel güvenlik mimarisi ve hibrit model yaklaşımlarını doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 4,
+    "relevancy_aciklama": "Cevap, mekanizmalara dair teknik ve operasyonel yaklaşımları özetlemiş ancak 'insan denetimi olmadan' kısmına odaklanan otonom güvenlik mekanizmalarını (örneğin sandbox, formal doğrulama veya test odaklı geliştirme) daha detaylı açıklayabilirdi."
+  },
+  {
+    "id": "eng_yazilim_q001",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde tanımlanan Generator, Agent ve Orchestrator rollerinin işlevlerini ve aralarındaki farkları metne sadık kalarak doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, EDA süreçlerindeki üç rolün işlevlerini ve birbirlerinden temel farklarını net, teknik ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q002",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metindeki 'Orchestrator' rolüne geçiş önerisini ve bu dönüşümün fiziksel farkındalık, araçlar arası bağlantı ve uçtan uca süreç yönetimi hedeflerini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen donanım tasarım döngüsü ve karmaşık süreç yönetimi zorluklarına yönelik 'Orkestratör' mimarisi çözümünü net ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q003",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen RTL-Obliger'ın çalışma prensibini (FSG, CWE ontolojisi, sembolik motor ve iki aşamalı revizyon) doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, RTL-Obliger'ın CWE pattern ontology yapısını FSG ile eşleştirerek güvenlik açıklarını nasıl belirlediğini ve bu süreci nasıl yönettiğini teknik olarak tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q004",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen RTL-Obliger'in çalışma prensibini ve SecV/RESCUE gibi alternatif yöntemlerin yaklaşımlarını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen spesifik problem alanına yönelik güncel ve teknik yöntemleri (RTL-Obliger, SecV, RESCUE) doğrudan ve açıklayıcı bir şekilde sunmaktadır."
+  },
+  {
+    "id": "eng_yazilim_q005",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki bulguları (performans artışı, model bağımlılığı, ledger sisteminin işlevi ve maliyet avantajı) doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem manager-worker yapısının performans üzerindeki etkisini hem de ledger-based control mekanizmasının sağladığı teknik avantajları soruyla tam uyumlu şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q006",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki (Zero-Shot Self-Orchestration makalesi) yönetici-çalışan yapısının maliyet (token artışı) ve başarı (doğruluk artışı) üzerindeki etkilerine dair verilerle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem maliyet hem de başarı oranı üzerindeki etkileri net bir şekilde açıklayarak soruyu tam olarak yanıtlamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q007",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen dual-lattice IFC mekanizmasının çalışma prensibini, veri/kontrol bağımlılıkları, etiket yayılımı ve politika denetimi bağlamında doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, SPA mimarisinde dual-lattice IFC mekanizmasının çalışma prensibini, etiket yayılımı ve politika denetimi bağlamında teknik olarak doğru ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q008",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen SPA yöntemini ve No-History-Promotion mekanizmasının işlevini metne sadık kalarak doğru bir şekilde açıklamaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen güvenlik riskine yönelik spesifik yöntemleri ve mekanizmaları teknik detaylarıyla birlikte tam olarak açıklamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q009",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki 'control stack' (kontrol yığını) tanımı, katmanların sahipliği, kısıtlama yetkileri ve iş akışındaki rolü ile tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, control stack yapısının katmanlarını ve iş akışındaki kısıtlayıcı/yönlendirici rolünü net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_yazilim_q010",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler boş olduğu için cevabın bilgi içermemesi doğrudur.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan teknik soruya dair hiçbir bilgi içermemekte ve doğrudan yanıt vermeyi reddetmektedir."
+  },
+  {
+    "id": "eng_robotik_q001",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen 'pending-release' kuralının işleyişini ve bu kuralın çakışmaları önlemek için eski bekleme noktasını ajan ayrılana kadar özel tutma işlevini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, A♯ yönteminin 'pending-release' kuralını kullanarak bekleme noktası çakışmalarını nasıl yönettiğini teknik olarak net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_robotik_q002",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen A♯ (Adaptive SHARP) algoritmasının tanımını, işleyişini ve amacını kaynaklarla tam uyumlu bir şekilde açıklamaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen spesifik lojistik problemine yönelik dinamik bekleme alanı planlama yaklaşımını (A#) ve çalışma prensiplerini tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_robotik_q003",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler boş olduğu için cevabın bilgi içermemesi ve kaynak yetersizliğini belirtmesi doğrudur.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan teknik soruya herhangi bir yanıt vermeyip bilgi eksikliği beyan ettiği için başarısızdır."
+  },
+  {
+    "id": "eng_robotik_q004",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde sunulan 'Active Surface-Driven Reconfigurable Gripper' çalışmasının özelliklerini ve işlevini metne sadık kalarak doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen karmaşık kontrol algoritmalarına ihtiyaç duymayan mekanik tasarım gereksinimini doğrudan karşılayan bir örnek sunmaktadır."
+  },
+  {
+    "id": "eng_robotik_q005",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen GRAFT çerçevesinin 'region-level supervision' kullanımını, eğitim ve dağıtım aşamaları arasındaki farkı ve yöntemin temel mantığını doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, GRAFT çerçevesinin bölge düzeyindeki denetimi nasıl uyguladığını ve bu yöntemin eğitim ile dağıtım aşamalarındaki rolünü teknik olarak tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_robotik_q006",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinde belirtilen GRAFT çerçevesinin çalışma prensiplerini, görsel çapaları, dağıtım aşamasındaki gereksinimleri ve işlem verimliliği sağlayan teknikleri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen hassas işlerde küçük nesnelerin algılanması ve düşük işlem gücüyle manipülasyon gereksinimlerini teknik bir çerçeve üzerinden tam olarak karşılamaktadır."
+  },
+  {
+    "id": "eng_robotik_q007",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen 'generative 3D proxy' yaklaşımının bir kerelik (one-shot) küresel tahmin yapma avantajını ve bunun artımlı yöntemlere kıyasla mekansal tutarlılığı nasıl artırdığını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, Generative 3D Proxies kavramının hata birikimini önleme ve sahne geometrisini sabitleme işlevlerini açıklayarak soruyu tam ve net bir şekilde yanıtlamaktadır."
+  },
+  {
+    "id": "eng_robotik_q008",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinde vurgulanan 'one-shot generative 3D proxy' yaklaşımını ve bunun 3D tutarlılığı üzerindeki olumlu etkisini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, tek bir fotoğraftan kontrollü ve tutarlı video üretimi için gereken teknik yaklaşımı net ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_robotik_q009",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen CLAP'in eylem uyumlaştırma yöntemlerini ve müfredat tabanlı öğrenme sürecini doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen uyumsuzluğu gidermek için kullanılan yöntemleri ve süreci teknik detaylarıyla tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_robotik_q010",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen CLAP'in çalışma prensiplerini, metodolojisini ve zero-shot yeteneklerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen çoklu robot/insan verisi entegrasyonu, fiziksel kuralların genellenmesi ve zero-shot çalışma gereksinimlerini teknik bir yaklaşımla tam olarak karşılamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q001",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen mekanizmayı (dislokasyon yutulması, yerel faz dönüşümleri ve difüzyonsuz tırmanma) doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan spesifik mekanizmanın fiziksel prensiplerini, difüzyonsuz tırmanma sürecini ve atomik yeniden düzenleme mantığını teknik olarak tam ve doğru bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q002",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki mekanizmayı (tane sınırı faz dönüşümleri ve işbirlikçi atomik yeniden düzenlenmeler yoluyla difüzyonsuz tırmanma) doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, tane sınırındaki hareketin kütle difüzyonu olmaksızın işbirlikçi atomik yeniden düzenlenmeler ve faz dönüşümleriyle nasıl gerçekleştiğini teknik ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q003",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki bulgularla (nikel artışının bariyeri düşürmesi, bekleme süresini kısaltması ve bcc fazının hcp'ye göre daha düşük bariyerlere sahip olması) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, nikel içeriğinin artışının çekirdeklenme bariyeri ve bekleme süreleri üzerindeki etkisini doğrudan açıklamış ve fazlar arası karşılaştırmayı içermiştir."
+  },
+  {
+    "id": "eng_malzeme_q004",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan nikelin nükleasyon bariyerini düşürmesi, kimyasal heterojenliğin rolü ve bu faktörlerin nükleasyon paradoksunu çözmedeki etkileriyle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda istenen faktörleri net bir şekilde belirtmiş ve bu faktörlerin çekirdek oluşumu paradoksuyla olan ilişkisini bilimsel bir çerçevede açıklamıştır."
+  },
+  {
+    "id": "eng_malzeme_q005",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen termal magnonların etkisi, el becerisine bağlı çarpık saçılma ve magnon spektrumunun anizotropisi ile ilgili mekanizmaları doğru ve eksiksiz bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, altermagnetlerdeki skyrmion Hall etkisinin magnon saçılması ve anizotropik magnon spektrumu üzerinden mekanizmasını teknik ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q006",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan altermıknatıslardaki termal magnon etkileri, elcikliğe bağlı saçılma mekanizmaları ve yüksek simetrili yönlerdeki Hall etkisiz hareket ile ilgili bilgileri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, ısı etkisinin skyrmionların hareket yönü ve sapma eğilimi üzerindeki fiziksel mekanizmalarını (magnon saçılması ve anizotropi) detaylı ve doğrudan açıklamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q007",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen Floquet mühendisliği ve RAD yöntemlerinin birleşimiyle karma parity altermanyetik fazın elde edilme mekanizmasını ve bu süreçteki fiziksel etkileri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen iki yöntemin (Floquet ve RAD) karma parity altermanyetizmayı oluşturma mekanizmasını teknik olarak doğru ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q008",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen 2D-SSH modelleri, atlama parametreleri eşitsizliği, Floquet mühendisliği ve RAD yöntemleri ile karma pariteli AM fazlarının elde edilmesine dair bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen topolojik kenar durumları ve spin ayrışmasını kontrol etme hedefine yönelik teorik bir mekanizmayı (2D-SSH ve Floquet mühendisliği) net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q009",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen Co3Sn2S2 maddesindeki AHE mekanizmasını (zaman tersinme simetrisinin kırılması, Weyl düğümlerinin ayrımı ve Berry eğriliği ilişkisi) doğru ve kaynakla uyumlu bir şekilde açıklamaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, Co3Sn2S2 maddesindeki AHE mekanizmasını Weyl düğümleri, Berry eğriliği ve zaman tersinme simetrisi kırılması bağlamında eksiksiz ve soruyla tam uyumlu şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_malzeme_q010",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen terahertz spektroskopisinin düşük enerjili kuaziparçacık uyarılmalarını incelemek için kullanıldığı bilgisini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan fiziksel sistemin optik tepkilerini incelemek için kullanılan temel yöntemi doğru ve net bir şekilde tanımlamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q001",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen FIM tabanlı hesaplama yöntemini, güç profili optimizasyonunu ve Pareto ön yüzü kavramını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, CRB'nin hesaplanmasında kullanılan temel matematiksel yaklaşımı (FIM) ve süreci doğru ve öz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q002",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Fisher Bilgi Matrisi, CRB, Pareto-optimal sınırları ve güç dağılımının kestirim performansı üzerindeki etkilerine dair bilgileri doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, zaman-frekans güç dağılımının kestirim hassasiyeti üzerindeki etkisini FIM ve CRB gibi teorik çerçevelerle teknik ve kapsamlı bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q003",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan Jones kalkülüsü kullanımı, Jones matrisi ve vektörü ile ilgili teknik detayları doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, ESPARGOS sisteminin Jones kalkülüsünü polarizasyon hesaplamalarında nasıl kullandığını ve bu veriyi AR ortamına nasıl aktardığını teknik olarak tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q004",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen ESPARGOS sisteminin işlevlerini ve özelliklerini doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan yöntemi doğrudan isimlendirerek ve özelliklerini açıklayarak soruyu tam ve net bir şekilde yanıtlamıştır."
+  },
+  {
+    "id": "eng_elektrik_q005",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki bulgularla (VC-GFMI'nin RMS'de daha doğru temsil edilmesi, CC-GFMI'de gerilim kontrol döngülerinin doğruluğu artırması ve akım kontrol döngülerinin etkisiz/uygulanamaz olması) tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, grid-forming eviricilerin kontrol döngülerinin RMS ve EMT modellerindeki doğruluk üzerindeki etkisini teknik bir perspektifle doğrudan açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q006",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki RMS modellerinin 10 Hz üzerindeki sınırlamaları, yüksek frekanslı kararsızlıkları yakalayamaması ve EMT simülasyonlarının gerekliliği ile ilgili bilgileri doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, basitleştirilmiş simülasyonların (RMS) sınırlarını frekans aralığı ve fiziksel kısıtlamalar üzerinden net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q007",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde yer alan CVAM mekanizmasının işleyişini ve VCG müzayedesinden türetildiğini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, VCG mekanizmasının UAV spektrum tahsisindeki özel bir uygulama biçimini (CVAM) ve sürecin işleyiş mantığını net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q008",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen iki aşamalı (CVAM ve JSARA) çözüm çerçevesini ve bu yöntemlerin işleyişini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen haberleşme frekansları ve uçuş rotalarının eş zamanlı planlanması sürecini teknik bir çerçeve ve algoritmalarla net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q009",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta yer alan tüm veriler ve performans iyileştirmelerine dair oranlar kaynak metinle tam uyumludur.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, RDRL tabanlı kontrol yönteminin parametrik belirsizlik ve dışsal bozucular karşısındaki performansını sayısal veriler ve karşılaştırmalı analizle tam olarak açıklamaktadır."
+  },
+  {
+    "id": "eng_elektrik_q010",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde detaylandırılan hesaplanmış tork kontrolü (CTC) ve artık (residual) DDPG entegrasyonuna dayalı hibrit stratejiyi doğru ve kaynakla uyumlu bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hibrit bir kontrol stratejisi için model tabanlı ve öğrenme tabanlı bileşenleri birleştiren teknik ve uygulanabilir bir yöntem önererek soruyu tam olarak yanıtlamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q001",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen SILK mimarisinin çalışma prensibini (gizli anahtarlı zincirleme bitler, hesaplama öncesi doğrulama ve commit gating) doğru ve eksiksiz bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, SILK mimarisinin TOCTOU açığını kapatma yöntemlerini teknik detaylarıyla ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q002",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen GuardNN, MGX, TNPU, EMAC, SILK ve diğer DNN'e özgü/davranışsal doğrulama yöntemlerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen veri bütünlüğü ve manipülasyonu önleme yöntemlerini teknik örneklerle kapsamlı ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q003",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen APDT ve TAFA mekanizmalarını, eşik değerlerini ve hassasiyet seviyelerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, APDT yönteminin çalışma mekanizmasını, eşik değerlerinin kullanımını ve hesaplama yükünü azaltma stratejisini teknik olarak net ve eksiksiz bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q004",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen yazılımsal (budama, kuantizasyon, TAFA) ve donanımsal (özelleşmiş hızlandırıcı, maske yönetimi, adres çevirici) optimizasyon stratejilerini doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, hem yazılım hem de donanım tarafındaki optimizasyon stratejilerini teknik ve kapsamlı bir şekilde ele alarak soruyu tam olarak yanıtlamıştır."
+  },
+  {
+    "id": "eng_bilgisayar_q005",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerdeki 'Bifurcated Core + Additive Policy' ve 'Update Phase' bölümlerinde anlatılan süreci doğru ve eksiksiz bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan yöntemin işleyişini, temel aldığı mantığı ve sistem üzerindeki etkisini net bir şekilde açıklayarak soruyu tam olarak yanıtlamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q006",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevapta yer alan tüm bilgiler, kaynak metinlerdeki BOOSTEDSOSA mimarisi, EPT tahminleri ve performans verileriyle birebir örtüşmektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen spesifik problem alanına yönelik geliştirilmiş yöntemi ve sağladığı somut iyileştirmeleri net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q007",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen Round-Robin saldırısının Sigries üzerindeki etkisini (MTTF'nin 13 yıldan 1 saniyeye düşmesi ve 8 büyüklük mertebesinde azalma) doğru bir şekilde yansıtmaktadır.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, sorulan zafiyetin MTTF üzerindeki etkisini sayısal verilerle net ve doğrudan bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q008",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Kaynak metinler boş olduğu için cevabın bilgi içermemesi ve kaynak yetersizliğini belirtmesi doğrudur.",
+    "relevancy_puani": 1,
+    "relevancy_aciklama": "Cevap, sorulan teknik soruya herhangi bir yanıt vermeyip sadece bilgi eksikliğini belirttiği için başarısızdır."
+  },
+  {
+    "id": "eng_bilgisayar_q009",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen RTLGuard'ın çalışma prensibini, öğretmen-öğrenci yapısını, kullanılan teknikleri (temiz denetim, bilgi damıtma, özellik hizalama) ve yeniden eğitim gerektirmeyen yapısını doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, RTLGuard'ın teacher-student yöntemini kullanarak arka kapı saldırılarını nasıl etkisiz hale getirdiğini teknik bileşenleriyle tam ve net bir şekilde açıklamaktadır."
+  },
+  {
+    "id": "eng_bilgisayar_q010",
+    "domain": "engineering",
+    "sadik": true,
+    "kaynaksiz_iddia_var_mi": false,
+    "aciklama": "Cevap, kaynak metinlerde belirtilen RTLGuard yöntemini, öğretmen-öğrenci mimarisini ve yöntemin sağladığı avantajları (düşük maliyet, veri verimliliği, işlevselliğin korunması) doğru bir şekilde özetlemektedir.",
+    "relevancy_puani": 5,
+    "relevancy_aciklama": "Cevap, soruda belirtilen kısıtlamalara (sıfırdan eğitmeden ve yüksek maliyetli kaynak harcamadan) uygun somut bir çözüm yöntemi sunmaktadır."
+  }
+]

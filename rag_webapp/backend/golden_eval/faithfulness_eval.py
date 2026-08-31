@@ -72,12 +72,14 @@ SORU: {soru}
 CEVAP: {cevap}"""
 
 
-def _llm_cagir_guvenli(prompt: str, max_deneme: int = 5, bekleme_saniye: float = 4.5) -> str:
+def _llm_cagir_guvenli(prompt: str, max_deneme: int = 5, bekleme_saniye: float = 0.5) -> str:
     """
-    soru_uret.py'deki sorular_uret() ile AYNI retry/backoff deseni - RPM 15
-    (free tier) limitine karşı aynı savunma, kod tekrarını önlemek için
-    burada da tekrar yazıldı (iki ayrı script, ortak bir yardımcı modüle
-    taşımak şimdilik gereksiz karmaşıklık - YAGNI).
+    bekleme_saniye ÖNCEDEN 4.5sn'ydi - free tier RPM 15/dk limiti içindi
+    (soru_uret.py'deki AYNI savunma). Paid tier'da kalınmasına karar
+    verildiği için 0.5sn'ye düşürüldü (tamamen 0 yapmadık - paid tier'ın da
+    dokümante edilmemiş bir RPM tavanı olabilir, küçük bir güvenlik payı
+    bırakıyoruz). 429 yakalanırsa backoff (20*deneme sn) zaten devrede,
+    gerçek bir limit aşımı sessizce yutulmuyor.
     """
     llm = _llm_getir()
     for deneme in range(1, max_deneme + 1):

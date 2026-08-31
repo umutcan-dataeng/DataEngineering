@@ -164,6 +164,10 @@ CREATE TABLE IF NOT EXISTS yuklenen_belgeler (
 CREATE INDEX IF NOT EXISTS yuklenen_belgeler_kullanici_idx ON yuklenen_belgeler (kullanici_id, created_at DESC);
 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS gorseller JSONB;
+
+-- C-R3: Kanıt sentezi (yalnızca tip domain, 2+ kaynak) - her kaynağın
+-- cevaba göre duruşu (destekliyor/celisiyor/farkli_bulgu/notr).
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS kanit_sentezi JSONB;
 """
 
 

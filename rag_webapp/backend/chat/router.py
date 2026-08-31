@@ -111,6 +111,7 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(auth_service.kullan
     handler = agent_bu_istek.run(user_msg=soru, chat_history=chat_history)
 
     kaynaklar = {}
+    kaynak_icerikleri = {}  # C-R3: link -> icerik, kanit_sentezi_uret'e beslenecek
     baglam_parcalari = []
     kullanilan_toollar = []
 
@@ -127,6 +128,7 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(auth_service.kullan
                         icerik = item.get("icerik_ozeti") or item.get("icerik")
                         if icerik:
                             baglam_parcalari.append(f"[{item.get('title')}]\n{icerik}")
+                            kaynak_icerikleri[item["link"]] = icerik
 
             elif isinstance(tool_output, dict) and "kaynaklar" in tool_output:
                 for item in tool_output["kaynaklar"]:
@@ -157,8 +159,17 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(auth_service.kullan
 
     kaynaklar_listesi = [{"title": t, "link": l} for l, t in kaynaklar.items()]
 
+    kanit_sentezi = None
+    if core_state.aktif_domaini_getir() == "tip" and len(kaynaklar) >= 2:
+        kaynaklar_icerikli = [
+            {"link": link, "title": title, "icerik": kaynak_icerikleri.get(link, "")}
+            for link, title in kaynaklar.items()
+        ]
+        kanit_sentezi = await chat_service.kanit_sentezi_uret(str(sonuc), kaynaklar_icerikli, Settings.llm)
+
     if conversation_id:
-        chat_service.mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi)
+        chat_service.mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi,
+                                   kanit_sentezi=kanit_sentezi)
 
     core_usage.kullanici_kota_arttir(oturum["kullanici_id"])
 
@@ -166,6 +177,7 @@ async def soru_sor(istek: SoruIstegi, oturum: dict = Depends(auth_service.kullan
         "cevap": str(sonuc),
         "kaynaklar": kaynaklar_listesi,
         "kullanilan_toollar": [chat_tools.TOOL_ETIKETLERI.get(t, t) for t in set(kullanilan_toollar)],
+        "kanit_sentezi": kanit_sentezi,
     }
 
 
@@ -252,6 +264,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
             handler = agent_bu_istek.run(user_msg=soru, chat_history=chat_history)
 
             kaynaklar = {}
+            kaynak_icerikleri = {}  # C-R3: link -> icerik
             baglam_parcalari = []
             kullanilan_toollar = []
             son_gorseller = []
@@ -273,6 +286,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
                                 icerik = item.get("icerik_ozeti") or item.get("icerik")
                                 if icerik:
                                     baglam_parcalari.append(f"[{item.get('title')}]\n{icerik}")
+                                    kaynak_icerikleri[item["link"]] = icerik
                     elif isinstance(tool_output, dict) and "kaynaklar" in tool_output:
                         for item in tool_output["kaynaklar"]:
                             if item.get("link"):
@@ -322,10 +336,18 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
             toplam_token = token_sayaci.total_llm_token_count
             core_usage.gunluk_kullanim_arttir(max(toplam_llm_cagri, 1), toplam_token)
 
+            kanit_sentezi = None
+            if core_state.aktif_domaini_getir() == "tip" and len(kaynaklar) >= 2:
+                kaynaklar_icerikli = [
+                    {"link": link, "title": title, "icerik": kaynak_icerikleri.get(link, "")}
+                    for link, title in kaynaklar.items()
+                ]
+                kanit_sentezi = await chat_service.kanit_sentezi_uret(str(sonuc), kaynaklar_icerikli, Settings.llm)
+
             mesaj_id = None
             if conversation_id:
                 mesaj_id = chat_service.mesaj_kaydet(conversation_id, "assistant", str(sonuc), kaynaklar_listesi,
-                                                       etiketli_toollar, son_gorseller)
+                                                       etiketli_toollar, son_gorseller, kanit_sentezi)
 
             core_usage.kullanici_kota_arttir(oturum["kullanici_id"])
 
@@ -336,6 +358,7 @@ async def soru_sor_stream(istek: SoruIstegi, oturum: dict = Depends(auth_service
                 "kullanilan_toollar": etiketli_toollar,
                 "token_kullanimi": {"toplam": toplam_token, "cagri_sayisi": toplam_llm_cagri},
                 "mesaj_id": mesaj_id,
+                "kanit_sentezi": kanit_sentezi,
             })
         except Exception as e:
             # Akış ortasında (LLM 429'u, RPD tükenmesi, beklenmedik hata) çökme
