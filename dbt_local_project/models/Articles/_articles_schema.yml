@@ -26,3 +26,18 @@ models:
       - name: content_hash
         tests:
           - not_null
+
+  - name: daily_article_counts
+    columns:
+      - name: domain
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - not_null
+      - name: publish_date
+        tests:
+          - not_null
+      - name: article_count
+        tests:
+          - not_null

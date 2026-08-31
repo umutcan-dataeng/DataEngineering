@@ -1,113 +1,3 @@
-// ==================== ADMIN GİRİŞ / ÇIKIŞ ====================
-
-let adminToken = localStorage.getItem("adminToken") || null;
-const _adminPanelBtn = document.getElementById("admin-panel-btn");
-if (_adminPanelBtn) {
-  _adminPanelBtn.style.display = adminToken ? "inline-block" : "none";
-}
-
-function adminModalAc() {
-  if (adminToken) {
-    document.getElementById("admin-giris-form").style.display = "none";
-    document.getElementById("admin-panel-icerik").style.display = "block";
-  } else {
-    document.getElementById("admin-giris-form").style.display = "block";
-    document.getElementById("admin-panel-icerik").style.display = "none";
-  }
-  modalAc("admin-overlay");
-}
-
-function adminModalKapat() {
-  modalKapat("admin-overlay");
-  document.getElementById("admin-hata").style.display = "none";
-  document.getElementById("admin-sifre-input").value = "";
-}
-
-async function konumTahminiAl() {
-  try {
-    const response = await fetch("https://ipapi.co/json/");
-    const data = await response.json();
-    return `${data.city || "?"}, ${data.country_name || "?"}`;
-  } catch (err) {
-    return "Bilinmiyor";
-  }
-}
-
-async function adminGirisYap() {
-  const sifre = document.getElementById("admin-sifre-input").value;
-  const cihaz = navigator.userAgent;
-  const konum = await konumTahminiAl();
-  try {
-    const response = await fetch(`${API_BASE}/admin/giris`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sifre: sifre, cihaz: cihaz, konum: konum }),
-    });
-    const data = await response.json();
-    if (data.basarili) {
-      adminToken = data.token;
-      localStorage.setItem("adminToken", adminToken);
-      document.getElementById("admin-giris-form").style.display = "none";
-      document.getElementById("admin-panel-icerik").style.display = "block";
-      document.getElementById("admin-panel-btn").style.display = "inline-block";
-    } else {
-      document.getElementById("admin-hata").style.display = "block";
-    }
-  } catch (err) {
-    console.error("Admin giriş hatası:", err);
-  }
-}
-
-async function adminCikisYap() {
-  try {
-    await fetch(`${API_BASE}/admin/cikis`, {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${adminToken}` },
-    });
-  } catch (err) {
-    console.error("Çıkış hatası:", err);
-  }
-  adminToken = null;
-  localStorage.removeItem("adminToken");
-  document.getElementById("admin-panel-btn").style.display = "none";
-  adminPaneliKapat();
-  adminModalKapat();
-}
-
-function oturumSonaErdiKapat() {
-  modalKapat("oturum-sona-erdi-overlay");
-  adminModalAc();
-}
-
-
-
-  // ==================== BÜYÜK ADMIN PANELİ (sekmeli) ====================
-
-function adminPaneliAc() {
-  modalAc("admin-panel-buyuk-overlay");
-  adminSekmeAc("general");
-  genelAyarlariYukle();
-}
-
-function adminPaneliKapat() {
-  modalKapat("admin-panel-buyuk-overlay");
-}
-
-function adminSekmeAc(sekme) {
-  ["general", "account", "usage", "cache", "domains", "feedback"].forEach(s => {
-    document.getElementById(`admin-sekme-${s}`).style.display = s === sekme ? "block" : "none";
-  });
-  document.querySelectorAll(".admin-nav-btn").forEach(b => {
-    const aktif = b.dataset.sekme === sekme;
-    b.classList.toggle("active", aktif);
-    b.setAttribute("aria-current", aktif ? "true" : "false");
-  });
-  if (sekme === "account") hesapGirisleriniYukle();
-  if (sekme === "usage") kullanimDetayiniYukle();
-  if (sekme === "cache") cacheListesiniYukle();
-  if (sekme === "domains") domainsYamlYenile();
-  if (sekme === "feedback") feedbackListesiniYukle();
-}
 
 function domainsMesajGoster(metin, basarili) {
   const div = document.getElementById("domains-yaml-mesaj");
@@ -207,16 +97,6 @@ async function feedbackListesiniYukle() {
   }
 }
 
-async function genelAyarlariYukle() {
-  try {
-    const response = await fetch(`${API_BASE}/admin/ayarlar`, { headers: { "Authorization": `Bearer ${adminToken}` } });
-    const data = await response.json();
-    document.getElementById("ayar-isim-input").value = data.isim || "";
-    temaSec(data.tema || "system", false);
-  } catch (err) {
-    console.error("Ayarlar yüklenemedi:", err);
-  }
-}
 
 let seciliTema = "system";
 function temaSec(tema, kaydetVeUygula = true) {
@@ -259,73 +139,6 @@ async function genelAyarlariKaydet() {
     setTimeout(() => mesaj.style.display = "none", 2000);
   } catch (err) {
     console.error("Ayarlar kaydedilemedi:", err);
-  }
-}
-
-async function hesapGirisleriniYukle() {
-  const div = document.getElementById("admin-giris-listesi");
-  div.textContent = "Yükleniyor...";
-  try {
-    const response = await fetch(`${API_BASE}/admin/girisler`, { headers: { "Authorization": `Bearer ${adminToken}` } });
-    const data = await response.json();
-    if (data.girisler.length === 0) { div.textContent = "Henüz giriş kaydı yok."; return; }
-    div.innerHTML = "";
-    data.girisler.forEach(g => {
-      const satir = document.createElement("div");
-      satir.style.cssText = "padding:8px 0; border-bottom:1px solid #2a2a2a;";
-      satir.innerHTML = `
-        <div>${new Date(g.zaman).toLocaleString("tr-TR")}</div>
-        <div style="font-size:11px; color:#888; margin-top:2px;">${g.konum || "Konum bilinmiyor"} · ${(g.cihaz || "Cihaz bilinmiyor").slice(0, 60)}</div>
-      `;
-      div.appendChild(satir);
-    });
-  } catch (err) {
-    div.textContent = "Yüklenemedi.";
-  }
-}
-
-async function kullanimDetayiniYukle() {
-  const div = document.getElementById("admin-usage-icerik");
-  div.textContent = "Yükleniyor...";
-  try {
-    const response = await fetch(`${API_BASE}/admin/kullanim-detay`, { headers: { "Authorization": `Bearer ${adminToken}` } });
-    const data = await response.json();
-    div.innerHTML = "";
-
-    const ustBilgi = document.createElement("div");
-    ustBilgi.style.marginBottom = "20px";
-    ustBilgi.innerHTML = `
-      <div style="display:flex; gap:24px; margin-bottom:8px;">
-        <div><div style="font-size:11px; color:#999;">RPD (bugün)</div><div style="font-size:20px;">${data.kota.kullanilan} / ${data.kota.limit}</div></div>
-        <div><div style="font-size:11px; color:#999;">RPM (şu an)</div><div style="font-size:20px;">${data.rpm}</div></div>
-      </div>
-      <div style="font-size:11px; color:#777;">Kalan: ${data.kota.kalan} istek</div>
-    `;
-    div.appendChild(ustBilgi);
-
-    const baslik = document.createElement("div");
-    baslik.style.cssText = "font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px;";
-    baslik.textContent = "Son 30 Gün";
-    div.appendChild(baslik);
-
-    if (data.son_30_gun.length === 0) {
-      div.appendChild(Object.assign(document.createElement("div"), { textContent: "Henüz veri yok." }));
-    } else {
-      const maxIstek = Math.max(...data.son_30_gun.map(g => g.istek_sayisi), 1);
-      data.son_30_gun.forEach(g => {
-        const satir = document.createElement("div");
-        satir.style.cssText = "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:12px;";
-        const barGenislik = Math.round((g.istek_sayisi / maxIstek) * 200);
-        satir.innerHTML = `
-          <span style="width:80px; color:#999; flex-shrink:0;">${g.tarih}</span>
-          <span style="background:#10a37f; height:8px; width:${barGenislik}px; border-radius:4px; flex-shrink:0;"></span>
-          <span style="color:#ccc;">${g.istek_sayisi} istek · ${g.token_toplam} token</span>
-        `;
-        div.appendChild(satir);
-      });
-    }
-  } catch (err) {
-    div.textContent = "Yüklenemedi.";
   }
 }
 
@@ -559,5 +372,57 @@ async function kullaniciAktiflikOnayla() {
     adminKullanicilariYukle();
   } catch (err) {
     console.error("İşlem başarısız:", err);
+  }
+}
+
+// ==================== USAGE SEKMESİ (admin - "Genel Sistem Kullanımı") ====================
+// auth.js -> usageSekmesiniCiz() admin ise bunu çağırıyordu ama fonksiyon
+// hiçbir dosyada tanımlı değildi (ölü kod taramasından ÖNCE de böyleydi -
+// bu temizliğin sebep olduğu bir regresyon değil). GET /admin/kullanim-detay
+// zaten canlı ve cookie-auth'lu, sadece onu çağıran JS eksikti.
+
+async function genelKullanimiYukle() {
+  const div = document.getElementById("genel-kullanim-icerik");
+  if (!div) return;
+  div.textContent = "Yükleniyor...";
+  try {
+    const response = await adminFetch(`${API_BASE}/admin/kullanim-detay`);
+    const data = await response.json();
+    div.innerHTML = "";
+
+    const ustBilgi = document.createElement("div");
+    ustBilgi.style.marginBottom = "20px";
+    ustBilgi.innerHTML = `
+      <div style="display:flex; gap:24px; margin-bottom:8px;">
+        <div><div style="font-size:11px; color:#999;">RPD (bugün)</div><div style="font-size:20px;">${data.kota.kullanilan} / ${data.kota.limit}</div></div>
+        <div><div style="font-size:11px; color:#999;">RPM (şu an)</div><div style="font-size:20px;">${data.rpm}</div></div>
+      </div>
+      <div style="font-size:11px; color:#777;">Kalan: ${data.kota.kalan} istek</div>
+    `;
+    div.appendChild(ustBilgi);
+
+    const baslik = document.createElement("div");
+    baslik.style.cssText = "font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px;";
+    baslik.textContent = "Son 30 Gün";
+    div.appendChild(baslik);
+
+    if (!data.son_30_gun || data.son_30_gun.length === 0) {
+      div.appendChild(Object.assign(document.createElement("div"), { textContent: "Henüz veri yok." }));
+    } else {
+      const maxIstek = Math.max(...data.son_30_gun.map(g => g.istek_sayisi), 1);
+      data.son_30_gun.forEach(g => {
+        const satir = document.createElement("div");
+        satir.style.cssText = "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:12px;";
+        const barGenislik = Math.round((g.istek_sayisi / maxIstek) * 200);
+        satir.innerHTML = `
+          <span style="width:80px; color:#999; flex-shrink:0;">${g.tarih}</span>
+          <span style="background:#10a37f; height:8px; width:${barGenislik}px; border-radius:4px; flex-shrink:0;"></span>
+          <span style="color:#ccc;">${g.istek_sayisi} istek · ${g.token_toplam} token</span>
+        `;
+        div.appendChild(satir);
+      });
+    }
+  } catch (err) {
+    div.textContent = "Yüklenemedi.";
   }
 }

@@ -57,7 +57,10 @@ def kullanici_kayit(istek: KayitIstegi, request: Request, response: Response):
     auth_service.giris_denemesi_logla(ip, "kayit", True)
 
     dogrulama_token = auth_service.eposta_dogrulama_tokeni_olustur(kullanici["id"])
-    dogrulama_linki = f"http://localhost:8001/eposta-dogrula?token={dogrulama_token}"
+    # DÜZELTME: hardcoded localhost yerine config.BACKEND_BASE_URL - şifre
+    # sıfırlama linki (sifre_sifirlama_iste) zaten config.FRONTEND_BASE_URL
+    # kullanıyordu, bu link VPS'e taşınınca kırılıyordu (bkz. README known-issues #3).
+    dogrulama_linki = f"{config.BACKEND_BASE_URL}/eposta-dogrula?token={dogrulama_token}"
     core_email.brevo_eposta_gonder(
         kullanici["email"],
         "E-posta adresini doğrula",
@@ -269,7 +272,7 @@ def eposta_dogrulama_yeniden_gonder(oturum: dict = Depends(auth_service.kullanic
     if profil["eposta_dogrulandi"]:
         return {"basarili": True, "zaten_dogrulanmis": True}
     dogrulama_token = auth_service.eposta_dogrulama_tokeni_olustur(oturum["kullanici_id"])
-    dogrulama_linki = f"http://localhost:8001/eposta-dogrula?token={dogrulama_token}"
+    dogrulama_linki = f"{config.BACKEND_BASE_URL}/eposta-dogrula?token={dogrulama_token}"
     gonderildi = core_email.brevo_eposta_gonder(
         profil["email"],
         "E-posta adresini doğrula",

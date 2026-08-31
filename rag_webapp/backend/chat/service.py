@@ -1,7 +1,6 @@
 import logging
 
 from core import db
-from core.llm import _guvenli_llm_cagrisi
 from llama_index.core.agent.workflow import FunctionAgent
 
 OZET_VERSIYON = "v1"

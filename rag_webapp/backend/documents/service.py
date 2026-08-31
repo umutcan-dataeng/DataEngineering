@@ -2,10 +2,9 @@ import io
 import json as json_lib
 
 from core import db
-from core import cache as core_cache
 from core import config
 from core import state as core_state
-from chat import service as chat_service
+
 
 
 PDF_MAX_BOYUT_MB = 20

@@ -40,10 +40,26 @@ CREATE TABLE IF NOT EXISTS genel_cache (
     created_at TIMESTAMP DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS kullanicilar (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT UNIQUE NOT NULL,
+    sifre_hash TEXT,
+    google_sub TEXT UNIQUE,
+    eposta_dogrulandi BOOLEAN NOT NULL DEFAULT FALSE,
+    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+    ad TEXT,
+    soyad TEXT,
+    dogum_tarihi DATE,
+    ulke TEXT,
+    is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS conversations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     baslik TEXT,
     son_kaynaklar JSONB,
+    user_id UUID REFERENCES kullanicilar(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -55,6 +71,8 @@ CREATE TABLE IF NOT EXISTS messages (
     icerik TEXT NOT NULL,
     kaynaklar JSONB,
     araclar JSONB,
+    gorseller JSONB,
+    kanit_sentezi JSONB,
     geri_bildirim TEXT,
     geri_bildirim_yorumu TEXT,
     created_at TIMESTAMP DEFAULT NOW()
@@ -95,6 +113,9 @@ TRUNCATE genel_cache, messages, conversations, gunluk_kullanim,
          istek_loglari, admin_giris_loglari, sistem_ayarlari,
          data_article_embeddings RESTART IDENTITY CASCADE;
 """
+# NOT: kullanicilar bilinçli olarak dışarıda - test kullanıcısı (_test_kullanici_id)
+# session boyunca kalıcı olmalı, her testten önce silinmemeli. conversations
+# zaten her testte TRUNCATE ediliyor, kullanıcı-conversation ilişkisi kirlenmiyor.
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -117,10 +138,33 @@ def _her_testten_once_temizle():
     conn.close()
 
 
+@pytest.fixture(scope="session")
+def _test_kullanici_id():
+    """D3 sonrası: sohbet fonksiyonları artık user_id istiyor, endpoint'ler
+    artık auth cookie istiyor. Bu, session boyunca YAŞAYAN tek bir test
+    kullanıcısı - kullanicilar TRUNCATE dışında tutulduğu için her test
+    fonksiyonu arasında hayatta kalır (conversations/messages yine de her
+    testte temizleniyor, kirlenme riski yok)."""
+    conn = psycopg2.connect(**TEST_PG_BAGLANTI)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO kullanicilar (email, eposta_dogrulandi, aktif) "
+        "VALUES (%s, TRUE, TRUE) "
+        "ON CONFLICT (email) DO UPDATE SET eposta_dogrulandi = TRUE, aktif = TRUE "
+        "RETURNING id",
+        ("test-kullanici@test.local",),
+    )
+    kullanici_id = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return str(kullanici_id)
+
+
 @pytest.fixture
-def yeni_sohbet_id():
+def yeni_sohbet_id(_test_kullanici_id):
     from chat import service as chat_service
-    return chat_service.yeni_sohbet_olustur()
+    return chat_service.yeni_sohbet_olustur(_test_kullanici_id)
 
 
 class SahteLLMYaniti:
@@ -193,10 +237,20 @@ def _core_llm_ve_vector_sahte_yap(monkeypatch):
 
 
 @pytest.fixture(scope="session")
-def client():
+def client(_test_kullanici_id):
     """FastAPI TestClient - main.py'yi gerçek Gemini/Databricks/pgvector SDK'larına
     hiç çıkmadan import eder (heavy sınıflar import öncesi LlamaIndex'in resmi test
-    sınıflarıyla değiştirilir)."""
+    sınıflarıyla değiştirilir).
+
+    D3 SONRASI EKLENDİ: Tüm /sor, /sohbet* endpoint'leri artık kullanici_token
+    cookie'si bekliyor (auth_service.kullanici_dogrula). Gerçek giriş akışını
+    (bcrypt, cookie set etme) simüle etmek yerine FastAPI'nin kendi test aracını
+    kullanıyoruz - dependency_overrides ile kullanici_dogrula'yı, session
+    boyunca sabit _test_kullanici_id'yi döndüren bir sahte fonksiyonla
+    değiştiriyoruz. auth_service.kullanici_id_ile_getir GERÇEK fonksiyon olarak
+    kalıyor (override edilmiyor) - router'daki e-posta doğrulama kontrolü
+    gerçek DB satırını okusun diye (_test_kullanici_id zaten eposta_dogrulandi=TRUE
+    ile oluşturuldu)."""
     from fastapi.testclient import TestClient
     import llama_index.embeddings.google_genai as ggenai_embed_mod
     import llama_index.llms.google_genai as ggenai_llm_mod
@@ -223,7 +277,15 @@ def client():
     mp.setattr(RealVectorStoreIndex, "from_vector_store", staticmethod(lambda vs: object()))
 
     import main
+    from auth import service as auth_service
     mp.undo()
+
+    def _sahte_kullanici_dogrula():
+        return {"kullanici_id": _test_kullanici_id, "email": "test-kullanici@test.local"}
+
+    main.app.dependency_overrides[auth_service.kullanici_dogrula] = _sahte_kullanici_dogrula
 
     with TestClient(main.app) as test_client:
         yield test_client
+
+    main.app.dependency_overrides.clear()

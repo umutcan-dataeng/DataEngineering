@@ -3,6 +3,41 @@ from airflow.providers.standard.operators.python import PythonOperator
 from datetime import datetime
 
 
+def hata_bildirimi_gonder(context):
+    """fetch_articles_dagProject.py'deki AYNI fonksiyon - kopya kod önlemek
+    için ayrı bir shared modüle taşınabilir (ileride), şimdilik davranış
+    paritesi kritik: haftalık rapor da sessizce başarısız olmasın."""
+    import smtplib
+    from email.mime.text import MIMEText
+    from airflow.sdk import Variable
+
+    GMAIL_SIFRE = Variable.get("gmail_app_password")
+    gonderen = "umutcanokumus23@gmail.com"
+    alici = "umutcanokumus23@gmail.com"
+
+    task_id = context["task_instance"].task_id
+    dag_id = context["dag"].dag_id
+    calisma_tarihi = context["ts"]
+    log_url = context["task_instance"].log_url
+
+    mesaj_govdesi = (
+        f"Pipeline: {dag_id}\n"
+        f"Başarısız olan task: {task_id}\n"
+        f"Çalışma zamanı: {calisma_tarihi}\n"
+        f"Log linki: {log_url}\n"
+    )
+
+    msg = MIMEText(mesaj_govdesi)
+    msg["From"] = gonderen
+    msg["To"] = alici
+    msg["Subject"] = f"[HATA] Airflow: {dag_id} - {task_id}"
+
+    with smtplib.SMTP("smtp.gmail.com", 587) as server:
+        server.starttls()
+        server.login(gonderen, GMAIL_SIFRE)
+        server.send_message(msg)
+
+
 def haftalik_rapor_olustur_ve_gonder():
     from databricks import sql
     from airflow.sdk import Variable
@@ -88,6 +123,9 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     schedule="@weekly",
     catchup=False,
+    default_args={
+        "on_failure_callback": hata_bildirimi_gonder,
+    },
 ) as dag:
 
     weekly_report = PythonOperator(

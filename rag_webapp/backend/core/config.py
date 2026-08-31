@@ -35,6 +35,11 @@ GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI")
 FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:5500/index.html")
+# Backend'in KENDİ adresi - e-posta doğrulama linki (/eposta-dogrula) bir
+# backend endpoint'i olduğu için FRONTEND_BASE_URL'i değil bunu kullanır.
+# Önceden auth/router.py'de "http://localhost:8001" olarak hardcoded'dı -
+# VPS'e taşınınca doğrulama linki kırılıyordu (README known-issues #3).
+BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8001")
 BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 BREVO_GONDEREN_EPOSTA = os.getenv("BREVO_GONDEREN_EPOSTA")
 
@@ -72,8 +77,3 @@ VECTOR_TABLE_NAME = os.getenv("VECTOR_TABLE_NAME", "article_embeddings")
 # (makale_ara'nın dışlama filtresi) hem documents/service.py (embed ederken
 # domain etiketi) ortak kullanıyor - biri diğerine bağımlı olmasın diye.
 KISISEL_BELGE_DOMAIN_ISARETI = "__kisisel__"
-# test yorumu
-
-# test yorumu
-
-# test yorumu

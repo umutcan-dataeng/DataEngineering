@@ -243,40 +243,6 @@
     </div>
   </div>
 
-  <div id="admin-overlay"
-    style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;"
-    role="dialog" aria-modal="true" aria-labelledby="admin-modal-baslik">
-    <div id="admin-modal" style="background:white; border-radius:12px; padding:24px; width:320px; max-width:90%;">
-
-      <div id="admin-giris-form">
-        <h3 id="admin-modal-baslik" style="font-size:15px; margin-bottom:12px;">Admin Girişi</h3>
-        <label for="admin-sifre-input" class="gorsel-gizli">Şifre</label>
-        <input id="admin-sifre-input" type="password" placeholder="Şifre"
-          style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:8px; font-size:13px; margin-bottom:10px;">
-        <div id="admin-hata" style="color:#c0392b; font-size:12px; margin-bottom:10px; display:none;" role="alert">
-          Hatalı şifre.</div>
-        <div style="display:flex; gap:8px;">
-          <button onclick="adminGirisYap()"
-            style="flex:1; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Giriş</button>
-          <button onclick="adminModalKapat()"
-            style="flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; background:white; cursor:pointer;">İptal</button>
-        </div>
-      </div>
-
-      <div id="admin-panel-icerik" style="display:none;">
-        <h3 style="font-size:15px; margin-bottom:12px;">Admin Girişi Başarılı</h3>
-        <p style="font-size:13px; color:#888; margin-bottom:16px;">Ayarlar, kullanım istatistikleri ve cache yönetimi
-          için üstteki "🛠 Admin Paneli" düğmesini kullan.</p>
-        <button onclick="adminCikisYap()"
-          style="width:100%; padding:8px; border-radius:8px; border:1px solid #e0a0a0; background:white; color:#c0392b; cursor:pointer; margin-bottom:8px;">Çıkış
-          Yap</button>
-        <button onclick="adminModalKapat()"
-          style="width:100%; padding:8px; border-radius:8px; border:1px solid #ddd; background:white; cursor:pointer;">Kapat</button>
-      </div>
-
-    </div>
-
-  </div>
   <div id="talimat-overlay"
     style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:center; justify-content:center;"
     role="dialog" aria-modal="true" aria-labelledby="talimat-baslik">
@@ -401,17 +367,6 @@
     </div>
   </div>
 
-  <div id="oturum-sona-erdi-overlay"
-    style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:400; align-items:center; justify-content:center;"
-    role="dialog" aria-modal="true" aria-labelledby="oturum-sona-erdi-baslik">
-    <div style="background:white; border-radius:12px; padding:24px; width:360px; max-width:90%;">
-      <h3 id="oturum-sona-erdi-baslik" style="font-size:15px; margin-bottom:8px;">Oturum Sona Erdi</h3>
-      <p style="font-size:13px; color:#888; margin-bottom:16px;">Admin oturumun sona erdi (muhtemelen sunucu yeniden
-        başladı). Lütfen tekrar giriş yap.</p>
-      <button onclick="oturumSonaErdiKapat()"
-        style="width:100%; padding:8px; border-radius:8px; border:none; background:#1a1a1a; color:white; cursor:pointer;">Tamam</button>
-    </div>
-  </div>
 
   <div id="geri-bildirim-yorum-overlay"
     style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:400; align-items:center; justify-content:center;"
@@ -480,115 +435,6 @@
     </div>
   </div>
 
-  <div id="admin-panel-buyuk-overlay"
-    style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:200; align-items:center; justify-content:center;"
-    role="dialog" aria-modal="true" aria-label="Admin Paneli">
-    <div
-      style="background:#1a1a1a; color:#eee; border-radius:14px; width:900px; max-width:95%; height:80vh; display:flex; overflow:hidden;">
-      <div
-        style="width:200px; background:#141414; border-right:1px solid #2a2a2a; padding:16px 8px; flex-shrink:0; display:flex; flex-direction:column;">
-        <div style="font-size:13px; font-weight:600; padding:8px 12px; margin-bottom:8px;">Admin Paneli</div>
-        <button class="admin-nav-btn active" data-sekme="general" onclick="adminSekmeAc('general')"
-          style="text-align:left; padding:10px 12px; border-radius:8px; border:none; background:transparent; color:#ccc; cursor:pointer; font-size:13px; margin-bottom:2px;">General</button>
-        <button class="admin-nav-btn" data-sekme="account" onclick="adminSekmeAc('account')"
-          style="text-align:left; padding:10px 12px; border-radius:8px; border:none; background:transparent; color:#ccc; cursor:pointer; font-size:13px; margin-bottom:2px;">Account</button>
-        <button class="admin-nav-btn" data-sekme="usage" onclick="adminSekmeAc('usage')"
-          style="text-align:left; padding:10px 12px; border-radius:8px; border:none; background:transparent; color:#ccc; cursor:pointer; font-size:13px; margin-bottom:2px;">Usage</button>
-        <button class="admin-nav-btn" data-sekme="cache" onclick="adminSekmeAc('cache')"
-          style="text-align:left; padding:10px 12px; border-radius:8px; border:none; background:transparent; color:#ccc; cursor:pointer; font-size:13px; margin-bottom:2px;">Cache</button>
-        <button class="admin-nav-btn" data-sekme="domains" onclick="adminSekmeAc('domains')"
-          style="text-align:left; padding:10px 12px; border-radius:8px; border:none; background:transparent; color:#ccc; cursor:pointer; font-size:13px; margin-bottom:2px;">Domains</button>
-        <button class="admin-nav-btn" data-sekme="feedback" onclick="adminSekmeAc('feedback')"
-          style="text-align:left; padding:10px 12px; border-radius:8px; border:none; background:transparent; color:#ccc; cursor:pointer; font-size:13px; margin-bottom:2px;">Feedback</button>
-        <div style="flex:1;"></div>
-        <button onclick="adminPaneliKapat()"
-          style="text-align:left; padding:10px 12px; border-radius:8px; border:none; background:transparent; color:#999; cursor:pointer; font-size:13px;">Kapat</button>
-      </div>
-      <div style="flex:1; overflow-y:auto; padding:28px;">
-
-        <div id="admin-sekme-general">
-          <h2 style="font-size:17px; margin-bottom:20px;">General</h2>
-          <div style="margin-bottom:20px;">
-            <label for="ayar-isim-input" style="font-size:12px; color:#999; display:block; margin-bottom:6px;">İsim
-              Soyisim</label>
-            <input id="ayar-isim-input" type="text" maxlength="100"
-              style="width:100%; max-width:320px; padding:8px 10px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#eee; font-size:13px;">
-          </div>
-          <div style="margin-bottom:20px;">
-            <div style="font-size:12px; color:#999; display:block; margin-bottom:8px;">Görünüm</div>
-            <div style="display:flex; gap:8px;" role="group" aria-label="Tema seçimi">
-              <button class="tema-btn" data-tema="light" onclick="temaSec('light')"
-                style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">☀
-                Light</button>
-              <button class="tema-btn" data-tema="dark" onclick="temaSec('dark')"
-                style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">🌙
-                Dark</button>
-              <button class="tema-btn" data-tema="system" onclick="temaSec('system')"
-                style="padding:8px 16px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#ccc; cursor:pointer; font-size:12px;">🖥
-                System</button>
-            </div>
-            <div style="font-size:11px; color:#777; margin-top:8px;">System, şu an OS temanı yansıtır. Özel bir renk
-              paleti ileride eklenebilir.</div>
-          </div>
-          <button onclick="genelAyarlariKaydet()"
-            style="padding:8px 20px; border-radius:8px; border:none; background:#10a37f; color:white; cursor:pointer; font-size:13px;">Kaydet</button>
-          <div id="ayar-kaydedildi-mesaj" style="display:none; color:#10a37f; font-size:12px; margin-top:8px;"
-            role="status">Kaydedildi.</div>
-        </div>
-
-        <div id="admin-sekme-account" style="display:none;">
-          <h2 style="font-size:17px; margin-bottom:20px;">Account</h2>
-          <div style="font-size:12px; color:#999; text-transform:uppercase; margin-bottom:10px;">Son 5 Giriş</div>
-          <div id="admin-giris-listesi" style="font-size:13px; color:#ccc;"></div>
-        </div>
-
-        <div id="admin-sekme-usage" style="display:none;">
-          <h2 style="font-size:17px; margin-bottom:20px;">Usage</h2>
-          <div id="admin-usage-icerik" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
-        </div>
-
-        <div id="admin-sekme-cache" style="display:none;">
-          <h2 style="font-size:17px; margin-bottom:16px;">Cache</h2>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <div id="admin-cache-ozet" style="font-size:13px; color:#ccc;"></div>
-            <button onclick="cacheTumunuSilOnayla()"
-              style="padding:6px 14px; border-radius:8px; border:1px solid #c0392b; background:transparent; color:#e07a6b; cursor:pointer; font-size:12px;">Tümünü
-              Sil</button>
-          </div>
-          <div id="admin-cache-listesi" style="font-size:13px; color:#ccc;"></div>
-        </div>
-        <div id="admin-sekme-domains" style="display:none;">
-          <h2 style="font-size:17px; margin-bottom:8px;">Domains Config</h2>
-          <p style="font-size:12px; color:#888; margin-bottom:14px;">
-            Databricks Volume'deki <code>config/domains.yml</code> dosyasını doğrudan düzenler. Kaydetmeden önce YAML
-            sözdizimi doğrulanır.
-          </p>
-          <label for="domains-yaml-textarea" class="gorsel-gizli">Domains YAML içeriği</label>
-          <textarea id="domains-yaml-textarea"
-            style="width:100%; height:400px; padding:12px; border-radius:8px; border:1px solid #333; background:#0f0f0f; color:#eee; font-family:'Courier New', monospace; font-size:12.5px; resize:vertical; white-space:pre;"></textarea>
-          <div style="display:flex; gap:8px; margin-top:12px;">
-            <button onclick="domainsYamlKaydet()"
-              style="padding:8px 20px; border-radius:8px; border:none; background:#10a37f; color:white; cursor:pointer; font-size:13px;">Kaydet</button>
-            <button onclick="domainsYamlYenile()"
-              style="padding:8px 20px; border-radius:8px; border:1px solid #444; background:transparent; color:#ccc; cursor:pointer; font-size:13px;">Yenile</button>
-          </div>
-          <div id="domains-yaml-mesaj"
-            style="display:none; font-size:12px; margin-top:10px; padding:8px 10px; border-radius:6px;" role="status">
-          </div>
-        </div>
-
-        <div id="admin-sekme-feedback" style="display:none;">
-          <h2 style="font-size:17px; margin-bottom:16px;">Feedback</h2>
-          <div id="admin-feedback-uyari"
-            style="display:none; background:#3b1f0d; border:1px solid #c07a1a; color:#facc15; font-size:12.5px; padding:10px 12px; border-radius:8px; margin-bottom:16px;"
-            role="alert"></div>
-          <div id="admin-feedback-istatistik"></div>
-          <div id="admin-feedback-listesi" style="font-size:13px; color:#ccc;">Yükleniyor...</div>
-        </div>
-
-      </div>
-    </div>
-  </div>
 
   <script src="js/state.js"></script>
   <script src="js/countries.js"></script>

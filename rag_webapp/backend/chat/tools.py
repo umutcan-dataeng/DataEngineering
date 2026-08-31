@@ -227,6 +227,10 @@ TOOL_ETIKETLERI = {
     "makaleleri_listele": "📋 Makaleler listelendi",
     "makale_sayisi": "🔢 Sayım yapıldı",
     "makaleleri_ozetle": "📝 Özetleme yapıldı (hiyerarşik)",
+    "oncul_kaynagi_ozetle": "📎 Önceki kaynak özetlendi",
+    "belgeyi_literatur_ile_karsilastir": "📑 Belge literatürle karşılaştırıldı",
+    "kisisel_belgede_ara": "🔍 Yüklenen belgede arandı",
+    "gorseli_getir": "🖼️ Görsel getirildi",
 }
 
 tools = [
@@ -271,7 +275,7 @@ tools = [
             "YENİ bir tarih/sayı/kaynak kriterine göre makaleleri veritabanından çekip özetler "
             "(örn. 'son 5 makaleyi özetle', 'bu haftaki makaleleri özetle'). "
             "Kullanıcı ÖNCEKİ bir cevaba referans veriyorsa ('ilkini', 'bahsettiğini' gibi) BU TOOL'U KULLANMA - "
-            "onun yerine belirli_makaleleri_ozetle kullan."
+            "onun yerine oncul_kaynagi_ozetle kullan."
         ),
     ),
     FunctionTool.from_defaults(

@@ -31,7 +31,7 @@ domains:
 
   - name: engineering
     display_name: "Mühendislik"
-    esik: 0.5
+    esik: 0.7    # C-revize eşik kalibrasyonu: 0.5 -> 0.7 (bos_donme_orani 0.0 -> ~0.85, negatif sorularda kontaminasyon %58 -> %0, bkz. FAZ_C_REVIZE_OZET.md §2)
     hibrit_kullan: true    # yoğun teknik terminoloji: BM25 kesin terim eşleşmesi recall@5'i ~5 kat artırdı
     rerank_kullan: true    # C2 ölçümü: MRR 0.35 -> 0.59, precision@5 0.19 -> 0.38
     sources:
@@ -39,4 +39,22 @@ domains:
         type: arxiv_api
         url: "http://export.arxiv.org/api/query"
         arxiv_category: "cs.SE"
+        max_sonuc: 50
+      # C-revize'de eklenen 5 alt-dal: yazilim, robotik_mekatronik, malzeme,
+      # elektrik_elektronik, bilgisayar_muhendisligi. Her kaynağın gerçek
+      # arxiv_category/dal eşlemesi Databricks'teki production dosyasında -
+      # bu placeholder yalnızca ŞEMAYI gösteriyor, gerçek değerleri KOPYALAMIYOR.
+
+  - name: tip
+    display_name: "Tıp"
+    esik: 0.7    # C-revize eşik kalibrasyonu: 0.5 -> 0.7, aynı gerekçe (engineering ile birlikte kalibre edildi)
+    hibrit_kullan: true
+    rerank_kullan: true
+    sources:
+      # PLACEHOLDER - gerçek PubMed sorgu ifadesi (MeSH terimleri) ve alt dal
+      # eşlemesi Databricks'teki production dosyasında; burada kopyalanmıyor.
+      - name: pubmed_ornek
+        type: pubmed_api
+        url: "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
+        pubmed_sorgu: "ÖRNEK - gerçek MeSH ifadesi için production dosyasına bak"
         max_sonuc: 50
