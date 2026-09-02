@@ -4,7 +4,7 @@ Makale toplama → dönüştürme → embedding → RAG (soru-cevap) uçtan uca 
 
 İçerik iki ayrı kanaldan toplanır — **RSS + scraping** (haber siteleri) ve **arXiv API + PDF parse** (akademik makaleler) — Databricks'te `raw_articles`'a yazılır, dbt ile modellenir, Gemini embedding'leri `pgvector`'a yazılır ve FastAPI tabanlı bir **agent** (tool-calling) üzerinden sorgulanır. Retrieval kalitesi elle etiketlenmiş **golden set**'lerle ölçülür; retrieval eşiği, **hibrit arama** (dense + BM25/RRF) ve **cross-encoder reranking** domain bazında kalibre edilir. Uygulama **çok kullanıcılıdır**: e-posta+şifre ya da Google ile giriş yapılır, oturum httpOnly cookie ile taşınır, her kullanıcı yalnızca kendi sohbetlerini görür ve kendi günlük soru kotasına sahiptir. Kullanıcı arayüzden bir **domain** seçebilir; seçim retrieval'a kod seviyesinde zorlanır, seçilmezse agent domain'i kendisi seçer. Sohbetler kalıcı olarak saklanır, cevaplar token bazında stream edilir, kullanıcı geri bildirimi ve sistem kullanımı ayarlar panelinin admin sekmelerinden izlenir. Airflow akışı orkestre eder, haftalık özet e-postası atar; Power BI panosu raporlar.
 
-**Faz durumu:** A (ölçüm altyapısı) · B (kaynak sözleşmesi + ikinci domain) · C (retrieval kalitesi: hibrit arama, reranking, sorgu ayrıştırma) · D (çok-domain UX + kullanıcı hesapları) **tamamlandı**. Şu an **Faz C-revize**: mevcut üç domain'de (`ai_tech`, `engineering`, `tip`) retrieval kalitesinin kalibrasyonu ve ölçümü — C-R1/C-R2/C-R3 kapandı, C-R4 (citation-level grounding) ve C-R5 (chunk/embedding re-tuning) sürüyor. Özet rapor: **`FAZ_C_REVIZE_OZET.md`**, sıra notu: `Continue.md`.
+**Faz durumu:** A (ölçüm altyapısı) · B (kaynak sözleşmesi + ikinci domain) · C (retrieval kalitesi: hibrit arama, reranking, sorgu ayrıştırma) · D (çok-domain UX + kullanıcı hesapları) · C-revize (eşik kalibrasyonu, eval set genişlemesi, faithfulness ölçümü — C-R1/C-R2/C-R3) · **C-test** (teknik borç temizliği + 7 kategorilik retrieval test kampanyası) **tamamlandı**. Sıradaki faz: **G0–G6 (ürünleşme tasarımı)**. C-revize'den C-R4 (citation-level grounding) ve C-R5 (chunk/embedding re-tuning) açık kalmaya devam ediyor. Özet raporlar: **`FAZ_C_REVIZE_OZET.md`** · **`FAZ_C_TEST_OZET.md`**, sıra notu: `Continue.md`.
 
 ---
 
@@ -42,8 +42,8 @@ pgvector (articles_vectordb) ──► rag_webapp
    ├─ gunluk_kullanim           # webapp'in GLOBAL günlük istek + token sayacı
    ├─ gemini_kota_kullanim      # embed DAG'ının günlük RPD sayacı (Pasifik günü)
    ├─ istek_loglari             # anlık RPM hesabı
-   ├─ sistem_ayarlari           # isim, tema (eski admin akışının kalıntısı)
-   ├─ admin_giris_loglari       # eski Bearer admin akışının giriş geçmişi (ölü)
+   ├─ sistem_ayarlari           # isim, tema (eski admin akışının kalıntısı — okuyan kod C-test'te silindi)
+   ├─ admin_giris_loglari       # eski Bearer admin akışının giriş geçmişi (tablo duruyor, okuyan kod yok)
    │
    └─ D3 — kullanıcı hesapları
         ├─ kullanicilar               # e-posta, bcrypt hash, google_sub, is_admin, aktif, profil
@@ -130,7 +130,7 @@ ArticlesPipeline/
 │   │   ├── Dockerfile        # CPU-only torch + build-time reranker indirmesi (HF_HOME)
 │   │   ├── pytest.ini
 │   │   ├── .env.example
-│   │   ├── tests/            # pytest (79 test toplanıyor — D3 sonrası güncellenmedi, aşağıya bak)
+│   │   ├── tests/            # pytest (73 test toplanıyor, 72 geçiyor / 1 skip — C-test'te D3'e uyarlandı)
 │   │   └── OLU_KOD_ENVANTERI.md  # F2 sonrası ölü kod taraması (analiz; kod değiştirilmedi)
 │   ├── frontend/index.html   # tek dosyalık arayüz: auth ekranı + sohbet + ayarlar paneli
 │   └── OLU_KOD_ENVANTERI.md  # D3 sonrası tarama — frontend bulguları hâlâ geçerli
@@ -142,7 +142,9 @@ ArticlesPipeline/
     ├── Continue.md               # oturumlar arası "nerede kaldım" el notu (karar ve sıra)
     ├── BULGULAR.md               # kod okuma sırasında çıkan bulgular / teknik borç listesi
     ├── KONFIGURASYON-ANALIZI.md  # sistemin config-driven'lık seviyesinin kod referanslı analizi
-    └── GEREKSIZ_DOSYALAR.md      # depoda yeri olmayan/şüpheli dosya envanteri (analiz; silinmedi)
+    ├── GEREKSIZ_DOSYALAR.md      # depoda yeri olmayan/şüpheli dosya envanteri (analiz; silinmedi)
+    ├── FAZ_C_REVIZE_OZET.md      # Faz C-revize özet raporu (eşik kalibrasyonu, eval set, faithfulness, HyDE)
+    └── FAZ_C_TEST_OZET.md        # Faz C-test özet raporu (teknik borç temizliği + retrieval test kampanyası)
 ```
 
 ### Backend modül yapısı (Faz F2)
@@ -240,7 +242,7 @@ Testler pipeline'da ayrı bir task olarak çalışır; başarısız olursa embed
 | Tool | İş |
 |---|---|
 | `makale_ara` | Konu bazlı arama. Domain'e göre **dense-only** ya da **hibrit (dense + BM25/RRF)** çalışır (C1), ardından yine domain'e göre opsiyonel **cross-encoder rerank** uygulanır (C2); her yolda da 20 aday çekilir, eşikten geçen ilk **8**'i döner. Skor eşiği **domain'e göre** okunur (`domains.yml` → `esik`, tanımsızsa 0.5). `domain` / `source` filtreleri LlamaIndex `MetadataFilters` (`AND`, ikisi de `EQ`) ile **retriever'a** verilir — sonuçlar çekildikten sonra Python'da elenmez. (`source` önce `CONTAINS` kullanıyordu; `metadata_` sütunu `json` — `jsonb` değil — olduğu için bu operatör sessizce sıfır sonuç üretiyordu, `EQ`'ya çevrildi.) Kullanıcı arayüzde bir domain seçtiyse o domain agent'ın verdiği parametrenin üstüne yazılır (D1) |
-| `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri (domain seçiliyse yine zorlanır). `n` ve tarih aralığının hiçbiri verilmezse `n=20`'ye zorlanır — belirsiz bir soruda tüm korpusun LLM'e yığılmasını engelleyen güvenlik sınırı |
+| `makaleleri_listele` | Kronolojik listeleme; `n` / tarih aralığı / domain / source filtreleri (domain seçiliyse yine zorlanır). **`n` üst sınırı 50'dir ve HER ZAMAN uygulanır** — verilmezse 50'ye zorlanır, verilirse `min(n, 50)` alınır. C-test öncesi sınır yalnızca hiçbir parametre yokken devreye giriyordu; `tarih_baslangic` verildiği anda sorgu sınırsız sonuç dönüyordu (canlıda 342 makale / ~225K token gözlemlendi). Bkz. `FAZ_C_TEST_OZET.md` §B.4 |
 | `makale_sayisi` | Kriterlere uyan makale sayısı (tarih, domain, source, konu; domain seçiliyse yine zorlanır) |
 | `makaleleri_ozetle` | Hiyerarşik özet (chunk → makale); ≤20 makalede tam güç, üstünde hafif mod; sonuçlar `genel_cache`'te saklanır |
 | `oncul_kaynagi_ozetle` | Sohbette **en son gösterilen** kaynak listesinden pozisyon numarasıyla özetleme ("ilkini özetle" → `konumlar=[1]`) |
@@ -433,7 +435,24 @@ Karşılaştırmalı sorularda ("X ile Y'yi karşılaştır") tek bir birleşik 
 [MAKALE_ARA] sorgu='CAPRI system'   | filtre_domain=None | hibrit=False rerank=False | dense=20 ... geçen=8
 ```
 
-— ve cevap iki sistemi birbirine karıştırmadan, ayrı ayrı anlattı. Aynı log'daki `filtre_domain=None` ayrıca bilinen bir boşluğu gösteriyordu: agent kendiliğinden bir domain seçmediği için bu çağrılar hibrit/rerank'tan **yararlanamadan** dense-only yola düşüyordu. Bu boşluk **Faz D1/D2'de kapatıldı** (aşağıda): domain artık ya kullanıcıdan gelip kod seviyesinde zorlanıyor, ya da agent'a runtime'da enjekte edilen domain listesiyle seçtiriliyor.
+— ve cevap iki sistemi birbirine karıştırmadan, ayrı ayrı anlattı. (Faz C-test'te aynı davranış ikinci bir domain'de tekrar doğrulandı, bkz. `FAZ_C_TEST_OZET.md` §B.2.) Aynı log'daki `filtre_domain=None` ayrıca bilinen bir boşluğu gösteriyordu: agent kendiliğinden bir domain seçmediği için bu çağrılar hibrit/rerank'tan **yararlanamadan** dense-only yola düşüyordu. Bu boşluk **Faz D1/D2'de kapatıldı** (aşağıda): domain artık ya kullanıcıdan gelip kod seviyesinde zorlanıyor, ya da agent'a runtime'da enjekte edilen domain listesiyle seçtiriliyor.
+
+#### Tarih enjeksiyonu (Faz C-test)
+
+Agent'a **bugünün tarihi hiç verilmiyordu**. "Bu hafta", "son 1 ay", "dün" gibi göreli
+zaman ifadelerinde agent kendi eğitim verisindeki belirsiz bir referansa göre tahmin
+yapıyordu — canlı testte "bu hafta" sorusu `tarih_baslangic`'i **2025-05-19**'a, yani
+bir yıldan fazla geriye götürdü.
+
+Düzeltme `chat/service.py` → `agent_olustur()` içinde: her çağrıda (yani her soruda)
+`date.today()` hesaplanıp `cekirdek_kurallar` sistem prompt'unun başına
+*"Bugünün tarihi: … göreli zaman ifadelerini buna göre hesapla, kendi tahminine güvenme"*
+talimatıyla enjekte ediliyor. Cache'lenmez — uzun ayakta kalan bir konteyner ertesi gün
+bayat tarih kullanmasın diye.
+
+Aynı bulgu `makaleleri_listele`'nin delinebilen `n` sınırını da ortaya çıkardı
+(yukarıdaki tool tablosu). İkisinin kök nedeni, canlı doğrulaması ve düzeltme sonrası
+kanıtı: **`FAZ_C_TEST_OZET.md` §B.4**.
 
 #### Faz D — çok-domain UX ve kullanıcı hesapları
 
@@ -478,7 +497,7 @@ Faz D3'ten önce `/sohbetler` ve `/sohbet/{id}` auth'suzdu ve tek bir global soh
 
 **Oturum.** Giriş başarılıysa `kullanici_oturumlari` tablosuna bir token yazılır ve **httpOnly cookie** (`kullanici_token`, `SameSite=Lax`, varsayılan 7 gün) olarak set edilir. Token'lar RAM'de değil **veritabanında** tutulur: bu projede `docker compose build/restart` sık yapılıyor ve RAM'deki oturumlar her seferinde düşerdi. Frontend'de `API_BASE`'e giden her `fetch`'e global bir sarmalayıcı `credentials: "include"` ekler; backend'de `CORSMiddleware` bu yüzden `allow_credentials=True` ile çalışır — **`ALLOWED_ORIGINS`'in gerçek origin'i içermesi artık zorunludur** (`*` ya da eksik origin ile cookie taşınmaz).
 
-**Yetki.** Korumalı endpoint'ler `Depends(kullanici_dogrula)` (cookie okur) ile, admin endpoint'leri `Depends(admin_kullanici_dogrula)` ile korunur. Admin artık ayrı bir şifre değil, `kullanicilar.is_admin` **bayrağıdır**; bayrak veritabanından elle verilir (aşağıdaki kurulum adımına bak). Eski `ADMIN_PASSWORD` + Bearer token akışı kodda hâlâ duruyor ama arayüzden erişilemiyor — bkz. "Bilinen açıklar".
+**Yetki.** Korumalı endpoint'ler `Depends(kullanici_dogrula)` (cookie okur) ile, admin endpoint'leri `Depends(admin_kullanici_dogrula)` ile korunur. Admin artık ayrı bir şifre değil, `kullanicilar.is_admin` **bayrağıdır**; bayrak veritabanından elle verilir (aşağıdaki kurulum adımına bak). Eski `ADMIN_PASSWORD` + Bearer token akışı **Faz C-test'te tamamen kaldırıldı** (`admin/service.py` silindi, 6 ölü endpoint ve frontend'deki iki overlay bloğu çıkarıldı) — bkz. `FAZ_C_TEST_OZET.md` §A.5.
 
 **İzolasyon.** `conversations.user_id` eklendi (D3 öncesi kayıtlar için `NULL` serbest bırakıldı, geriye dönük kırılma olmasın diye). `sohbetleri_listele` / `sohbet_mesajlarini_getir` / `sohbet_adini_guncelle` / `sohbet_sil` fonksiyonları `user_id` alır ve `/sor` · `/sor-stream` ayrıca `sohbet_sahibi_mi()` ile sahiplik kontrolü yapıp yabancı sohbete 403 döner.
 
@@ -567,26 +586,26 @@ domains:
 
 Domain eşikleri, hibrit **ve** rerank bayrakları uygulama açılışında **bir kez** okunur (`domain_esiklerini_yukle()`, üç ayrı cache'i birlikte doldurur: `_domain_esikleri_cache` / `_domain_hibrit_cache` / `_domain_rerank_cache`) — her `makale_ara` çağrısında Databricks'e HTTP isteği atmamak için. Panelden `domains.yml` güncellenirse yeni değerlerin devreye girmesi için `docker compose restart rag-backend` gerekir.
 
-**Testler:** `rag_webapp/backend/tests/` altında 12 dosyada pytest ile **79 test** toplanır — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, admin ayarları, API endpoint'leri, `domains.yml` şema doğrulaması, domain eşikleri ve retrieval metrikleri. `pytest.ini`'deki `addopts = -m "not eval"` sayesinde gerçek pgvector + Gemini gerektiren `eval` işaretli testler varsayılan koşumda atlanır.
+**Testler:** `rag_webapp/backend/tests/` altında 11 dosyada pytest ile **73 test** toplanır — tool'lar (arama, listeleme, sayım, özetleme, cache), sohbet yönetimi, kota, geri bildirim, kanıt sentezi, API endpoint'leri, `domains.yml` şema doğrulaması, domain eşikleri ve retrieval metrikleri. `pytest.ini`'deki `addopts = -m "not eval"` sayesinde gerçek pgvector + Gemini gerektiren `eval` işaretli testler varsayılan koşumda atlanır.
 
-> ⚠ **Test paketi Faz D3'e uyarlanmadı.** Son koşum (2026-08-21): **61 geçti, 8 başarısız, 10 hata**. Sebep sürprizsiz — D3 imzaları ve yetkiyi değiştirdi, testler eski hâllerine göre yazılmış:
-> - `tools.py`'deki sohbet fonksiyonları artık `user_id` alıyor; eski çağrılar `TypeError` veriyor (`test_sohbet_yonetimi.py`, `test_ozetleme.py`, `test_geri_bildirim.py`).
-> - `/sohbet*` endpoint'leri artık cookie istiyor; testler auth'suz çağırıp 200 bekliyor.
-> - `test_api_endpoints.py` hâlâ **eski Bearer akışını** test ediyor; `/admin/kullanim-detay`, `/admin/cache-listesi`, `/admin/geri-bildirimler` ise cookie + `is_admin`'e geçtiği için Bearer ile 403 dönüyor.
+> ✅ **Test paketi Faz C-test'te D3'e uyarlandı.** Son koşum (2026-09-02, host):
+> **73 test toplandı — 72 geçti, 1 atlandı, 0 başarısız, 0 hata.**
 >
-> Ayrıca `requirements.txt`'e D3 ile `bcrypt` eklendi; host'tan koşuyorsan sanal ortamda kurulu olması gerekir (yoksa `tools.py` import'unda `ModuleNotFoundError`). Testleri D3 auth'una taşımak Faz E'nin açık işlerinden biri.
-
-> ℹ **F2 modülerleştirmesi test sonuçlarını bozmadı — regresyon yok.** Yukarıdaki
-> sayılar (2026-08-21 koşumu) bilerek olduğu gibi bırakıldı. Modülerleştirme sonrası
-> doğrulama koşumu (2026-08-25, host, canlı pgvector'a bağlı): **79 test toplandı**
-> — sayı değişmedi, yani hiçbir test import hatasıyla düşmedi — ve sonuç
-> **63 geçti / 6 başarısız / 10 hata** oldu. Yani D3'ten kalan başarısızlıklardan
-> **hiçbiri artmadı**, iki tanesi paket ayrımıyla birlikte kendiliğinden düzeldi
-> (8 → 6). Kalan 6 başarısız + 10 hata, yukarıda anlatılan **aynı D3 uyumsuzluğudur**
-> (`user_id` imzaları ve cookie'siz `/sohbet*` çağrıları), modülerleştirmeden
-> kaynaklanmıyor. Konteyner içi koşum (`golden_eval` imaja girmediği için
-> `test_metrics.py` hariç, 61 test): 45 geçti / 6 başarısız / 10 hata — host koşumuyla
-> birebir aynı tablo.
+> Ne yapıldı: `conftest.py`'ye `kullanicilar` tablosu + kalıcı test kullanıcısı
+> fixture'ı + auth `dependency_override` eklendi (`user_id` imzaları ve cookie'li
+> `/sohbet*` çağrıları artık karşılanıyor); `test_sohbet_yonetimi.py` ve
+> `test_ozetleme.py` yeni imzalara göre düzeltildi; ölü Bearer admin akışıyla
+> birlikte `test_admin_ayarlar.py` silindi ve `test_api_endpoints.py`'deki Bearer
+> testleri çıkarıldı; `test_kanit_sentezi.py` (3 test) eklendi. Toplanan sayının
+> 79 → 73'e düşmesi bu silmelerden kaynaklanıyor, kayıp değil.
+>
+> **1 atlanan test:** `test_ozetleme.py:52` — `oncul_kaynagi_ozetle_async` artık
+> pozisyon numarası değil başlıktan çıkarılmış bir **ipucu string'i** alıyor; test
+> eski imzaya göre yazılmıştı, gerekçesiyle `@pytest.mark.skip` edildi.
+> Ayrıntı: **`FAZ_C_TEST_OZET.md` §0**.
+>
+> Ayrıca `requirements.txt`'e D3 ile `bcrypt` eklendi; host'tan koşuyorsan sanal
+> ortamda kurulu olması gerekir.
 
 ```bash
 cd rag_webapp/backend && pytest
@@ -647,6 +666,8 @@ Sekme listesi frontend'de sadece **görünürlük** kararıdır; asıl yetki kon
 ### Retrieval Değerlendirmesi (`golden_eval/`)
 
 > Bu bölüm **araç referansıdır**: hangi modül ne yapar, hangi bayrak ne işe yarar. Faz C-revize'de yapılan ölçümlerin sonuçları, sayıları ve verilen kararların gerekçeleri (eşik kalibrasyonu, eval set genişlemesi, faithfulness/relevancy, HyDE A/B) ayrı bir belgede: **`FAZ_C_REVIZE_OZET.md`**.
+>
+> `golden_eval` **agent davranışını ölçmez** (bilinçli olarak `main.py`'yi import etmez). Agent tarafının PASS/FAIL doğrulaması Faz C-test'te **canlı sistem üzerinde**, 7 kategorilik bir test kampanyasıyla yapıldı (adversarial, karşılaştırmalı, dal-spesifik, zamansal, çelişen kanıt, negatif/sparse-gate, çok-turlu): **`FAZ_C_TEST_OZET.md` Bölüm B**.
 
 Retrieval kalitesi "iyi görünüyor" ile değil, ölçülerek takip edilir. Faz C-revize'den (C-R2) beri git'te dondurulmuş **birleşik** bir golden set var — `golden_set.jsonl`, **296 soru** (271 pozitif):
 
@@ -874,7 +895,7 @@ Ardından çıkış yapıp tekrar gir: ayarlar panelinde **Cache / Domains / Fee
 | Dosya | İçerik | Şablon |
 |---|---|---|
 | `airflow-docker/.env` | `FERNET_KEY` vb. | `airflow-docker/.env.example` |
-| `rag_webapp/backend/.env` | `GEMINI_API_KEY`, `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `BREVO_API_KEY`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | `rag_webapp/backend/.env.example` (D3 değişkenleri eksik) |
+| `rag_webapp/backend/.env` | `GEMINI_API_KEY`, `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `BREVO_API_KEY`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | `rag_webapp/backend/.env.example` (C-test'te tamamlandı: D3 değişkenleri + `BACKEND_BASE_URL`) |
 | `dbt_local_project/dbt_profile/` | Databricks host/token | — |
 
 Ayrıca `airflow-docker/logs/`, `dbt_local_project/target/`, `dbt_local_project/logs/`, `venv/`, `*.pyc`, `*.csv` ve `*.xlsx` dosyaları da git'e girmez.
@@ -883,20 +904,25 @@ Ayrıca `airflow-docker/logs/`, `dbt_local_project/target/`, `dbt_local_project/
 
 ## Bilinen açıklar ve teknik borç
 
-Faz D3 hızlı ilerledi ve arkasında bilinen, kayıt altına alınmış bir borç bıraktı. Faz E'ye geçmeden önce buradan başlanmalı:
+Faz D3 hızlı ilerledi ve arkasında bilinen, kayıt altına alınmış bir borç bıraktı.
+**Faz C-test bu tablonun 1, 2, 3, 4, 7 numaralı maddelerini ve 5-6'nın büyük kısmını
+kapattı** — kanıtlı madde madde döküm: **`FAZ_C_TEST_OZET.md` Bölüm A**.
 
 | # | Açık | Nerede | Etki |
 |---|---|---|---|
-| 1 | **Eski Bearer admin akışı ölü ama duruyor** | `main.py` (`/admin/giris`, `admin_dogrula`, `/admin/panel`, `/admin/ayarlar`, `/admin/girisler`, `/admin/istatistikler`, `/admin/cikis`), `index.html` (eski `admin-overlay` + `admin-panel-buyuk-overlay` blokları), `tools.py` (`sistem_ayari_*`, `admin_giris_log*`) | Şifreyle korunan ölü bir giriş yüzeyi ayakta. Ayrıca **canlı bir hata**: ölü `admin-panel-buyuk-overlay` bloğu yeni panelle **aynı `id`'leri** taşıyor; `getElementById` DOM'daki ilkini döndürdüğü için Cache/Domains/Feedback verileri görünmez eski panele yazılıyor olabilir. Satır satır kanıt ve önerilen silme sırası: `rag_webapp/OLU_KOD_ENVANTERI.md` |
-| 2 | **Test paketi D3'e uyarlanmadı** | `tests/` | 79 testten 61'i geçiyor; 8 başarısız + 10 hata (`user_id` imzaları, cookie auth, Bearer admin testleri). Ayrıntı yukarıdaki "Testler" başlığında |
-| 3 | **E-posta doğrulama linki hardcoded** | `main.py` → `/kayit` ve `/eposta-dogrulama-gonder` | Link `http://localhost:8001/eposta-dogrula?token=...` olarak sabit yazılmış; şifre sıfırlama linki `config.FRONTEND_BASE_URL` kullanırken bu kullanmıyor. VPS'e taşınınca doğrulama linki kırılır |
-| 4 | **`.env.example` eksik** | `rag_webapp/backend/.env.example` | D3'ün `GOOGLE_*` / `BREVO_*` / `FRONTEND_BASE_URL` / kullanıcı kotası değişkenleri şablonda yok |
-| 5 | **Repoya sızmış geliştirme artıkları** | `airflow-docker/cookies.txt`, `cookies2.txt`, `admin_cookie.txt`, `kul1.txt`, `kul2.txt`, `cd`, `curl`, `docker`, `rag_webapp/frontend/python` | D3 sırasında `curl -c` ile yapılan elle testlerin çıktıları ve boş kabuk artıkları commit'lenmiş; cookie dosyalarında yerel oturum token'ları duruyor. Silinip `.gitignore`'a alınmalı |
-| 6 | **`airflow.cfg` git'te ve içinde gerçek anahtar var** | `airflow-docker/config/airflow.cfg` | `fernet_key` + `secret_key` `HEAD`'de duruyor — metadata DB'deki tüm Connection/Variable şifrelerinin anahtarı. **Rotate + untrack** gerekiyor. `Yeni Text Document.txt` de diskte açık Databricks token'ı ve Gemini anahtarı taşıyor |
-| 7 | **Agent prompt'unda var olmayan araç** | `main.py`, `makaleleri_ozetle` açıklaması | Metin LLM'i `belirli_makaleleri_ozetle` adlı bir araca yönlendiriyor; bu isimde kayıtlı `FunctionTool` yok (kastedilen `oncul_kaynagi_ozetle` görünüyor) |
-| 8 | **Airflow DAG'leri `config.py` kapsamı dışında** | `airflow-docker/dags/` | Databricks host/http_path, pgvector şifresi ve Gemini model adı hâlâ DAG içinde hardcoded; backend'deki merkezileştirme oraya uygulanmadı |
+| 1 | ~~Eski Bearer admin akışı ölü ama duruyor~~ | `admin/`, `index.html`, `js/admin.js`, `js/app.js` | ✅ **Kapandı (C-test)** — `admin/service.py` tamamen silindi, `admin/router.py`'den 6 ölü endpoint, `admin/schemas.py`'den 2 şema, `index.html`'den 154 satır (iki overlay bloğu), `admin.js`'den 12 ölü fonksiyon çıkarıldı. DOM id çakışması da böylece giderildi. Bkz. `FAZ_C_TEST_OZET.md` §A.5 |
+| 2 | ~~Test paketi D3'e uyarlanmadı~~ | `tests/` | ✅ **Kapandı (C-test)** — 73 test toplanıyor, **72 geçiyor / 1 atlandı / 0 başarısız / 0 hata** (2026-09-02). Bkz. yukarıdaki "Testler" başlığı ve `FAZ_C_TEST_OZET.md` §A.6 |
+| 3 | ~~E-posta doğrulama linki hardcoded~~ | `auth/router.py` | ✅ **Kapandı (C-test)** — iki hardcoded `localhost:8001` linki `config.BACKEND_BASE_URL`'e çevrildi (`auth/router.py:63`, `:275`). Bkz. `FAZ_C_TEST_OZET.md` §A.23 |
+| 4 | ~~`.env.example` eksik~~ | `rag_webapp/backend/.env.example` | ✅ **Kapandı (C-test)** — `BREVO_*`, `GOOGLE_*`, `FRONTEND_BASE_URL`, kullanıcı kotası değişkenleri + yeni `BACKEND_BASE_URL` eklendi. Bkz. `FAZ_C_TEST_OZET.md` §A.21–A.22 |
+| 5 | **Repoya sızmış geliştirme artıkları** — ✅ kısmen kapandı (C-test) | Silindi: `airflow-docker/cookies.txt`, `cookies2.txt`, `admin_cookie.txt`, `kul1.txt`, `kul2.txt`, `rag_webapp/frontend/python`. **Kalan:** `airflow-docker/cd`, `curl`, `docker`, `image-7/12/14/19.png` | Cookie/oturum dosyalarının beşi de silindi ve `.gitignore`'a alındı (`*cookie*.txt`, `cookies*.txt`); `apikey.txt` untrack edildi; 17 `image-*.png` silindi. **Hâlâ takipli:** üç adet 0 baytlık kabuk-adı artığı (`cd`, `curl`, `docker`) ve 4 ekran görüntüsü. Bkz. `FAZ_C_TEST_OZET.md` §A.1–A.4, §A.24 |
+| 6 | **`airflow.cfg` git'te ve içinde gerçek anahtar var** — ✅ untrack edildi (C-test), ⚠ **rotate hâlâ gerekli** | `airflow-docker/config/airflow.cfg` | Dosya `HEAD`'den çıkarıldı ve `.gitignore:5`'e alındı, ama `fernet_key` + `secret_key` **git geçmişinde duruyor** — metadata DB'deki tüm Connection/Variable şifrelerinin anahtarı olduğu için **anahtar rotasyonu ayrı bir iş olarak açık**. `Yeni Text Document.txt` de diskte (takipsiz) açık Databricks token'ı ve Gemini anahtarı taşıyor |
+| 7 | ~~Agent prompt'unda var olmayan araç~~ | `chat/tools.py`, `makaleleri_ozetle` açıklaması | ✅ **Kapandı (C-test)** — prompt `belirli_makaleleri_ozetle` yerine `oncul_kaynagi_ozetle`'ye yönlendiriyor. Aynı temizlikte `TOOL_ETIKETLERI` de 4 → 8 anahtara tamamlandı. Ölü `belirli_makaleleri_ozetle_async` **fonksiyonunun kendisi** hâlâ duruyor (`chat/tools.py:123`), ama artık hiçbir yerden referans almıyor |
+| 8 | **Airflow DAG'leri `config.py` kapsamı dışında** | `airflow-docker/dags/` | Databricks host/http_path, pgvector şifresi ve Gemini model adı hâlâ DAG içinde hardcoded; backend'deki merkezileştirme oraya uygulanmadı. (C-test'te yalnızca `weekly_report_dag.py`'ye `on_failure_callback` eklendi — hata bildirimi boşluğu kapandı) |
 
 Daha uzun/ham hâli: `BULGULAR.md` (bulgular) ve `Continue.md` (karar ve sıra notu).
+Kapatılan maddelerin kanıtlı dökümü ve C-test'te **yeni bulunup düzeltilen** bug'lar
+(agent'a tarih enjeksiyonu, `makaleleri_listele` güvenlik sınırı):
+**`FAZ_C_TEST_OZET.md`**.
 
 ---
 

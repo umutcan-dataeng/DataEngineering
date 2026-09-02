@@ -368,16 +368,23 @@ def makaleleri_listele(
     Makaleleri kronolojik olarak listeler. "Son N makale", belirli tarih/tarih aralığı,
     veya belirli kaynak/domain filtresi için kullanılır. Konu bazlı arama için DEĞİL.
 
-    GÜVENLİK SINIRI: n, tarih_baslangic ve tarih_bitis'in HİÇBİRİ verilmezse,
-    sorgu tüm korpusu döndürebilir. Bu durumda n=20'ye zorlanır.
+    GÜVENLİK SINIRI: n hiç verilmezse MAKS_SONUC'a zorlanır - tarih aralığı
+    verilmiş olsa bile. C-test Retrieval 4 bulgusu: agent yanlış/geniş bir
+    tarih_baslangic verdiğinde (örn. yanlışlıkla 1 yıl geriye giden bir
+    "son 1 ay" yorumu) eski kod sınırsız sonuç dönüyordu - canlıda 342
+    makale / ~225K token tek seferde LLM'e gitti. Artık tarih verilmiş olsa
+    bile n üst sınırı HER ZAMAN uygulanıyor.
     """
     from core import state as core_state
     _zorlanan_domain = core_state._aktif_domain.get()
     if _zorlanan_domain:
         domain = _zorlanan_domain
 
-    if n is None and tarih_baslangic is None and tarih_bitis is None:
-        n = 20
+    MAKS_SONUC = 50
+    if n is None:
+        n = MAKS_SONUC
+    else:
+        n = min(n, MAKS_SONUC)
 
     sql = """
         SELECT DISTINCT ON (metadata_->>'link')

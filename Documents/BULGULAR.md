@@ -74,6 +74,34 @@ Sonuç: chunk_A (doğru) 0.0313 > chunk_B (yanlış) 0.0164 — RRF doğru makal
 
 _Tarih: 2026-08-03 · Branch: `umutcanokumus-patch-1` · **Hiçbiri uygulanmadı, sadece kayıt.**_
 
+> **GÜNCELLEME — 2026-09-02 (Faz C-test).** Aşağıdaki madde numaraları ve metinleri
+> **olduğu gibi bırakılmıştır** (bu dosya bir kayıt defteridir). Bu tarihe kadar
+> kapanan maddeler:
+>
+> | Madde | Durum | Nerede yapıldı |
+> |---|---|---|
+> | **A1** — `airflow.cfg` git'te | ⚠️ **kısmen kapandı** — dosya `git rm --cached` ile takipten çıkarıldı ve `.gitignore:5`'e alındı (adım 1 ✅). **Fernet key rotasyonu (adım 2) YAPILMADI** — anahtarlar git geçmişinde duruyor, madde bu yönüyle **hâlâ açık** | C-test, commit `5dc7cec` |
+> | **A2** — diskte açık kimlik bilgileri | ⚠️ **kısmen** — `apikey.txt` takipten çıkarıldı (`.gitignore:25`), `Yeni Text Document.txt` takipsiz. **Token rotasyonu YAPILMADI** | C-test, commit `5dc7cec` |
+> | **A4** — CORS tamamen açık | ✅ kapandı (Faz 7 "Reliability") — `ALLOWED_ORIGINS` env değişkeniyle kısıtlandı | Faz 7 |
+> | **A5** — Frontend XSS | ✅ kapandı (Faz 7) — DOMPurify | Faz 7 |
+> | **B1** — `genel_cache` tablosu yok | ✅ kapandı — `core/db.py` şema migrasyonu | Faz 6 |
+> | **B2** — global state sızıntısı | ✅ kapandı — `contextvars` (`core/state.py`) | Faz 7 |
+> | **B5** — filtre retrieval'dan sonra | ✅ kapandı — `MetadataFilters` retriever'a itiliyor | Faz 7 |
+> | **B6** — `daily_article_counts` dbt testi yok | ✅ **kapandı (C-test)** — `_articles_schema.yml`'e `domain`/`source`/`publish_date`/`article_count` için `not_null` testleri eklendi | C-test, commit `0cc0d01` |
+> | **B7** — dbt proje config'i eski projeden kalma | ✅ **kapandı (C-test)** — `name: 'olist_analytics'` → `'articles_pipeline'`, ölü `staging`/`marts` blokları çıkarıldı, `Articles` için config eklendi | C-test, commit `0cc0d01` |
+> | **B3** — `psycopg2` requirements.txt'te yok | ✅ kapandı — `requirements.txt:13` = `psycopg2-binary==2.9.12` | daha önceki bir faz |
+> | **B9** — `weekly_report_dag` `on_failure_callback` yok | ✅ **kapandı (C-test)** — `weekly_report_dag.py:127` | C-test, commit `0cc0d01` |
+>
+> **Ek olarak C-test'te kapatılan, bu dosyada listelenmeyen bir güvenlik kalemi:**
+> `airflow-docker/` altındaki 5 cookie/oturum dosyası (`cookies.txt`, `cookies2.txt`,
+> `admin_cookie.txt`, `kul1.txt`, `kul2.txt`) — içlerinde gerçek `kullanici_token`
+> oturum UUID'leri vardı — silindi ve `.gitignore`'a alındı (`*cookie*.txt`,
+> `cookies*.txt`). Bkz. `GEREKSIZ_DOSYALAR.md` §2 ve `FAZ_C_TEST_OZET.md` §A.1–A.4.
+>
+> **Hâlâ açık:** A1/A2'nin rotasyon adımları, A3 (pgvector şifresi hardcoded),
+> B4, B8. (Bu güncelleme yalnızca **doğrulanabilen** maddeleri işaretler; kontrol
+> edilmemiş maddelere dokunulmadı.)
+
 ---
 
 ## A. Güvenlik

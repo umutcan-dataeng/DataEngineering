@@ -1,5 +1,5 @@
 import logging
-
+from datetime import date
 from core import db
 from llama_index.core.agent.workflow import FunctionAgent
 
@@ -330,7 +330,20 @@ def agent_olustur(kullanici_talimati: str = None) -> FunctionAgent:
     from chat import tools as chat_tools
 
     _logger.debug("talimat kontrolü: %r", kullanici_talimati)
+
+    # C-test Retrieval 4 bulgusu: agent'a bugünün tarihi HİÇ enjekte
+    # edilmiyordu - "son 1 ay", "bu hafta" gibi göreli zaman ifadelerinde
+    # kendi eğitim verisindeki belirsiz bir referansa göre tahmin yapıyordu.
+    # Canlı testte "bu hafta" sorusu tarih_baslangic'i 1 yıldan fazla geriye
+    # götürdü (makaleleri_listele n=47 döndü). Her agent_olustur çağrısında
+    # (yani her soruda) GÜNCEL tarih hesaplanıp enjekte ediliyor - cache'lenmiyor.
+    bugunun_tarihi = date.today().isoformat()
+
     cekirdek_kurallar = (
+        f"Bugünün tarihi: {bugunun_tarihi}. Kullanıcı 'bu hafta', 'son 1 ay', "
+        f"'geçen ay', 'dün' gibi göreli zaman ifadeleri kullandığında, "
+        f"tarih_baslangic/tarih_bitis parametrelerini YUKARIDAKİ tarihe göre "
+        f"hesapla - kendi bilgi/tahminine güvenme, her zaman bu tarihi referans al.\n\n"
         "Sen bir makale araştırma asistanısın. SADECE tool'lardan gelen verileri kullanarak "
         "cevap ver, kendi genel bilgini KESİNLİKLE kullanma. "
         "Kullanıcının sorusuna göre uygun tool(lar)ı seç ve çağır - gerekirse birden fazla "

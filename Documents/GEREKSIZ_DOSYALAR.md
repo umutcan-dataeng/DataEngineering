@@ -6,6 +6,15 @@
 > **Bu rapor SALT ANALİZDİR. Hiçbir dosya silinmedi, taşınmadı, yeniden adlandırılmadı.**
 > Karar tamamen kullanıcıya aittir.
 
+> **GÜNCELLEME — 2026-09-02 (Faz C-test).** Analiz tarihinden sonra bir temizlik
+> yapıldı (commit `5dc7cec`). Aşağıdaki tablolara **"Durum" sütununda** işaretlendi;
+> tarama tarihindeki tespitler değiştirilmedi. Özet:
+> Bölüm 2'nin tamamı (5 cookie/oturum dosyası) **temizlendi ✅**;
+> Bölüm 1'in 4 dosyasından **yalnızca 1'i** silindi, 3'ü hâlâ takipli;
+> Bölüm 5'teki `image-*.png`'lerin 17'si silindi, **4'ü hâlâ takipli**.
+> Ayrıca `Documents/apikey.txt` takipten çıkarıldı (`.gitignore:25`).
+> Kanıtlı döküm: `FAZ_C_TEST_OZET.md` §A.1–A.4 ve §A.24.
+
 Ölçüt: dosyanın ArticlesPipeline'ın resmi yapısında (README.md → "Dizin Yapısı":
 Airflow, Databricks, dbt, backend, frontend, golden_eval) tanımlı bir yeri var mı?
 
@@ -20,10 +29,10 @@ oluşmuş sıfır baytlık artıklar.
 
 | Dosya | Boyut | Durum | Not |
 |---|---|---|---|
-| `airflow-docker/cd` | 0 B | takipli | Dosya adı bir kabuk komutu; içi boş, hiçbir yerden referans verilmiyor. |
-| `airflow-docker/curl` | 0 B | takipli | Aynı; `docker-compose.yaml` / DAG'lar bu isme atıf yapmıyor. |
-| `airflow-docker/docker` | 0 B | takipli | Aynı. |
-| `rag_webapp/frontend/python` | 0 B | takipli | `frontend/` altında uzantısız, boş bir "python" dosyası; `index.html` tek frontend dosyası, bunu kullanan yok. |
+| `airflow-docker/cd` | 0 B | ⚠ **hâlâ takipli** (C-test'te silinmedi) | Dosya adı bir kabuk komutu; içi boş, hiçbir yerden referans verilmiyor. |
+| `airflow-docker/curl` | 0 B | ⚠ **hâlâ takipli** (C-test'te silinmedi) | Aynı; `docker-compose.yaml` / DAG'lar bu isme atıf yapmıyor. |
+| `airflow-docker/docker` | 0 B | ⚠ **hâlâ takipli** (C-test'te silinmedi) | Aynı. |
+| `rag_webapp/frontend/python` | 0 B | **TEMİZLENDİ ✅ (2026-09-02, C-test)** | `frontend/` altında uzantısız, boş bir "python" dosyası; `index.html` tek frontend dosyası, bunu kullanan yok. |
 
 ---
 
@@ -36,11 +45,11 @@ değil; ayrıca depoya sızmış kimlik bilgisidir.
 
 | Dosya | Boyut | Durum | Not |
 |---|---|---|---|
-| `airflow-docker/cookies.txt` | 234 B | takipli | `kullanici_token` oturum çerezi içeriyor. |
-| `airflow-docker/cookies2.txt` | 135 B | takipli | Boş jar (yalnızca libcurl başlığı) — yine de artık. |
-| `airflow-docker/kul1.txt` | 234 B | takipli | `kullanici_token` oturum çerezi. |
-| `airflow-docker/kul2.txt` | 234 B | takipli | `kullanici_token` oturum çerezi. |
-| `airflow-docker/admin_cookie.txt` | 234 B | takipli | Admin hesabının `kullanici_token` çerezi. |
+| `airflow-docker/cookies.txt` | 234 B | **TEMİZLENDİ ✅ (2026-09-02, C-test)** | `kullanici_token` oturum çerezi içeriyor. |
+| `airflow-docker/cookies2.txt` | 135 B | **TEMİZLENDİ ✅ (2026-09-02, C-test)** | Boş jar (yalnızca libcurl başlığı) — yine de artık. |
+| `airflow-docker/kul1.txt` | 234 B | **TEMİZLENDİ ✅ (2026-09-02, C-test)** | `kullanici_token` oturum çerezi. |
+| `airflow-docker/kul2.txt` | 234 B | **TEMİZLENDİ ✅ (2026-09-02, C-test)** | `kullanici_token` oturum çerezi. |
+| `airflow-docker/admin_cookie.txt` | 234 B | **TEMİZLENDİ ✅ (2026-09-02, C-test)** | Admin hesabının `kullanici_token` çerezi. |
 
 > Bu dosyalar yalnızca çalışma kopyasından silinirse **git geçmişinde kalmaya devam
 > eder**. Token'lar zaten süresi dolmuş/iptal edilebilir olsa da, temizlikle birlikte
@@ -96,14 +105,14 @@ ama içerikleri projeyle ilgili. Karar kullanıcıya ait.
 
 | Dosya / Klasör | Boyut | Durum | Neden şüpheli |
 |---|---|---|---|
-| `image.png` … `image-13.png` (14 dosya) | toplam 584 KB | takipli | Kök dizinde numaralı 14 ekran görüntüsü. `README.md` bunlara **hiç atıf yapmıyor** (grep → 0); tek referans veren `Continue.md` (kişisel not defteri). Yani depo kökünü kirleten, yalnızca bir çalışma notunun kullandığı görseller — bir `docs/` veya `notlar/` alt klasörüne toplanmaları düşünülebilir. |
+| `image.png` … `image-13.png` (14 dosya) | toplam 584 KB | **KISMEN TEMİZLENDİ ⚠ (2026-09-02, C-test)** — 17 görsel silindi; `image-7/12/14/19.png` **hâlâ takipli** | Kök dizinde numaralı 14 ekran görüntüsü. `README.md` bunlara **hiç atıf yapmıyor** (grep → 0); tek referans veren `Continue.md` (kişisel not defteri). Yani depo kökünü kirleten, yalnızca bir çalışma notunun kullandığı görseller — bir `docs/` veya `notlar/` alt klasörüne toplanmaları düşünülebilir. |
 | `rag_webapp/backend/MODULERLESTIRME_PLANI.md` | 140 KB | **takipsiz** | Modülerleştirme tamamlandı; bu, iş bitince değeri düşen bir çalışma planı. Deponun en büyük tek metin dosyası. Arşivlenir ya da tutulacaksa `Continue.md` gibi "not defteri" bölümüne konumlandırılır. |
 | `rag_webapp/OLU_KOD_ENVANTERI.md` | 22 KB | takipli | 2026-08-20 tarihli, silinmiş `main.py`/`tools.py` satır numaralarına göre yazılmış. Frontend bulguları hâlâ geçerli, backend bulguları artık `rag_webapp/backend/OLU_KOD_ENVANTERI.md` ile değiştirildi. **İkisi birden durduğu sürece hangisinin güncel olduğu belirsiz.** |
 | `Continue.md` | 68 KB | takipli | Kişisel "nerede kaldım" not defteri. README bunu açıkça "kod değil, not defteri" diye etiketliyor → bilinçli tutuluyor, ama depoya mı yoksa yerel bir nota mı ait olduğu kullanıcı kararı. |
 | `BULGULAR.md` | 10 KB | takipli | Aynı kategori; README'de "not defteri / analiz dosyaları" altında kayıtlı. |
 | `KONFIGURASYON-ANALIZI.md` | 15 KB | takipli | Aynı kategori. |
 | `article_pipeline_dashboard.pbix` | 48 KB | takipli | Power BI dosyası (ikili). README "Dizin Yapısı"nda listeli → **projeye ait**, ama ikili dosya olduğu için her değişiklikte tam kopya olarak commit'lenir. `.gitattributes`'ta LFS kuralı yok. |
-| `airflow-docker/config/airflow.cfg` | 170 KB | takipli | Airflow'un tam varsayılan config'i; README'de listeli → **bilinçli tutuluyor**. Yalnızca boyut olarak dikkat çekiyor. |
+| `airflow-docker/config/airflow.cfg` | 170 KB | **UNTRACK EDİLDİ ✅ (2026-09-02, C-test)** — `.gitignore:5`; içindeki anahtarların **rotasyonu hâlâ açık** (`BULGULAR.md` A1) | Airflow'un tam varsayılan config'i; README'de listeli → **bilinçli tutuluyor**. Yalnızca boyut olarak dikkat çekiyor. |
 | `golden_eval/golden_set_taslak.jsonl`, `..._engineering_taslak.jsonl`, `..._tip_taslak.jsonl` | 26 + 9 + 24 KB | takipli | `soru_uret.py`'nin ürettiği **taslak** setler; elle gözden geçirilip dondurulmuş sürümleri (`golden_set*.jsonl`) zaten yanlarında duruyor. Yeniden üretilebilir ara çıktılar — README'de taslak dosyalar dizin ağacında listelenmiyor. |
 | `dbt_local_project/README.md` | 17 B | takipli | Tek satır: `# DataEngineering`. İçerik taşımıyor; ya doldurulmalı ya kaldırılmalı. |
 

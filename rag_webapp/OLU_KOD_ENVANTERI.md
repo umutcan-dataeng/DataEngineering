@@ -3,6 +3,26 @@
 > Tarama tarihi: 2026-08-20
 > Kapsam: `rag_webapp/backend/main.py`, `rag_webapp/backend/tools.py`, `rag_webapp/frontend/index.html`
 > Not: Bu rapor **sadece analizdir**. Hiçbir kod dosyası değiştirilmemiştir.
+
+> **GÜNCELLEME — 2026-09-02 (Faz C-test).** Bu envanterin **A, B, C bölümlerindeki
+> ölü Bearer admin zincirinin tamamı SİLİNDİ ✅** (commit `0cc0d01`), aşağıda önerilen
+> silme sırasına uyularak. Aşağıdaki tespit metinleri ve satır numaraları **tarihsel
+> kanıt olarak olduğu gibi bırakılmıştır** — modülerleştirme (Faz F2) sonrası dosya
+> yapısı zaten değişmişti, güncel karşılıkları
+> `rag_webapp/backend/OLU_KOD_ENVANTERI.md` §3'tedir.
+>
+> | Bölüm | Ne oldu |
+> |---|---|
+> | **A** (`index.html`, A1–A17) | ✅ Silindi — `index.html`'den 154 satır (iki overlay bloğu), `admin.js`'den 12 ölü fonksiyon, `app.js`'den ESC listesi girdileri. **A3'ün duplike-id hatası** (Cache/Domains/Feedback verilerinin görünmez eski panele yazılması) böylece giderildi |
+> | **B** (`main.py` → `admin/router.py`) | ✅ Silindi — 6 ölü endpoint (`/admin/giris`, `/admin/cikis`, `/admin/panel`, `GET/POST /admin/ayarlar`, `/admin/girisler`, `/admin/istatistikler`) |
+> | **C** (`tools.py` → `admin/service.py`) | ✅ Silindi — C1–C4 (`admin_giris_logla`, `admin_giris_loglarini_getir`, `sistem_ayari_getir`, `sistem_ayari_kaydet`) `admin/service.py` dosyasının tamamıyla birlikte gitti. **C5 (`kullanici_eposta_dogrula`) DURUYOR** (`auth/service.py:258`) |
+> | **D1–D3** (test bağımlılıkları) | ✅ Karar verildi: `test_admin_ayarlar.py` silindi, `test_api_endpoints.py`'deki Bearer testleri çıkarıldı, kalan paket cookie + `is_admin` akışına taşındı |
+> | **D7** (prompt'ta olmayan araç) | ✅ Kapandı — prompt `oncul_kaynagi_ozetle`'ye yönlendiriyor |
+> | **B13** (`belirli_makaleleri_ozetle_async`) | ⚠ İmport/referans kesildi ama **fonksiyonun kendisi duruyor** (`chat/tools.py:123`) |
+>
+> **Tablolar (`admin_giris_loglari`, `sistem_ayarlari`) bilinçli olarak duruyor** —
+> yalnızca onları okuyan kod yolu silindi; `core/db.py` şemasında hâlâ oluşturuluyorlar.
+> Kanıtlı döküm: `Documents/FAZ_C_TEST_OZET.md` §A.5.
 > Satır numaraları tarama anındaki çalışma kopyasına (commit `df1d92b` + working tree) aittir.
 
 ## Yöntem
@@ -199,6 +219,12 @@ endpoint'lerin canlı çağıranı yok.
 
 ## Teyit
 
-Bu görev sırasında **hiçbir kod dosyasına dokunulmamıştır**. `main.py`, `tools.py` ve
-`index.html` yalnızca okundu (`sed`, `grep`, salt-okunur Python analiz script'i).
-Oluşturulan tek yeni dosya: `rag_webapp/OLU_KOD_ENVANTERI.md`.
+**Tarama sırasında (2026-08-20)** hiçbir kod dosyasına dokunulmamıştı. `main.py`,
+`tools.py` ve `index.html` yalnızca okundu (`sed`, `grep`, salt-okunur Python analiz
+script'i). Oluşturulan tek yeni dosya: `rag_webapp/OLU_KOD_ENVANTERI.md`.
+
+**Silme işlemi Faz C-test'te yapıldı (2026-09-02, commit `0cc0d01`)** — yukarıdaki
+"Silme sırası önerisi" adım adım uygulandı (önce A3'ün duplike-id'si, sonra kalan
+frontend blokları, sonra backend endpoint'leri ve servis katmanı, en son testler).
+Kalan tek kalem C5 (`kullanici_eposta_dogrula`) ve B13'ün fonksiyon gövdesidir;
+ikisi de `Documents/FAZ_C_TEST_OZET.md` §A.24'te açık borç olarak kayıtlıdır.

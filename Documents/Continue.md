@@ -1,136 +1,16 @@
-PS C:\Users\umut\Desktop\ArticlesPipeline\rag_webapp\backend> cd C:\Users\umut\Desktop\ArticlesPipeline\rag_webapp\frontend
->> python -m http.server 5500
-Serving HTTP on :: port 5500 (http://[::]:5500/) ...
-::1 - - [19/Aug/2026 20:01:47] "GET /index.html HTTP/1.1" 200 -
-::ffff:127.0.0.1 - - [19/Aug/2026 20:01:55] "GET /index.html HTTP/1.1" 200 -
-::ffff:127.0.0.1 - - [19/Aug/2026 20:01:55] code 404, message File not found
-::ffff:127.0.0.1 - - [19/Aug/2026 20:01:55] "GET /favicon.ico HTTP/1.1" 404 -
-
-"http://localhost:5500/index.html"
-
-
-PLfst2WDz89g4JokZjIEr0pibavTAmKw
-core apı
-
-Bu bir hata değil ama önemli bir sinyal — retrieval çalışıyor (filtre_domain=tip, geçen=8), pipeline doğru işliyor, ama sonuç kalitesi zayıf. Ve bu tanıdık bir durum: tam olarak engineering domain'inin B4'te yaşadığı sorunun aynısı.
-
-Neden oluyor
-
-domains.yml'de tip domain'i hâlâ hiç kalibre edilmemiş varsayılanlarla duruyor:
-
-yaml
-esik: 0.5
-hibrit_kullan: false
-rerank_kullan: false
-
-Bunlar B1'de arXiv eklendiğinde de aynı varsayılanlardı — ve B4 ölçümü şunu bulmuştu: dense-only embedding, sıkı teknik/akademik terminolojiyi ayırt edemiyor. "Parapapillary gamma zone" gibi çok spesifik bir tıbbi terim, konu olarak yakın ama alakasız bir makaleden (senin gördüğün gibi presbiyopi hakkındaki bir makale) embedding uzayında yeterince ayrışmıyor — ikisi de "göz/oftalmoloji" bölgesinde kümeleniyor, dense arama gerçek eşleşmeyi üst sıraya çıkaramıyor.
-
-Tıp literatürü, mühendislikten bile daha yoğun bir terminolojiye sahip (Latince kökler, çok spesifik anatomik/klinik terimler) — yani bu sorunun engineering'den daha şiddetli çıkması sürpriz değil, aksine beklenen bir şey.
-
-Hızlı bir deney: engineering'in çözümünü tıp'a da uygula
-
-Kalıcı çözüm B4 tarzı bir golden eval set (ölçülmeden karar vermek istemeyiz, projenin "eval-driven development" ilkesine aykırı olur) ama önce ucuz bir deneyle sinyali görelim: C1/C2'nin tıp'ta da işe yarayıp yaramadığını hızlıca test edelim.
-
-domains.yml — tip domain'inde:
-
-Eski:
-
-yaml
-  - name: tip
-    display_name: "Tıp"
-    esik: 0.5
-    hibrit_kullan: false
-    rerank_kullan: false
-
-Yeni (geçici deney):
-
-yaml
-  - name: tip
-    display_name: "Tıp"
-    esik: 0.5
-    hibrit_kullan: true
-    rerank_kullan: true
-
-Admin panelden kaydet (kod tarafında hiçbir şey değişmiyor — domain_hibrit_ayarini_getir/domain_rerank_ayarini_getir zaten YAML'dan okuyor, docker compose restart rag-backend gerekecek çünkü README'de not düşülmüştü: "eşikler/bayraklarla aynı bedel: domains.yml panelden değiştirilirse restart gerekir"), sonra aynı soruyu tekrar sor.
-
-Beklentim: BM25/RRF (C1) "gamma zone" gibi nadir bir terimi kesin eşleştirip doğru makaleyi aday havuzuna sokacak, cross-encoder (C2) da onu üst sıraya çıkaracak — engineering'de MRR 0.35→0.59 kazancı gördüğümüz mekanizmanın aynısı.
-
-Bunu dene, sonucu paylaş. İyileşme görürsek bunu geçici bir "hızlı düzeltme" olarak bırakmayıp, E1'in resmi kapanışına bir not olarak roadmap'e ekleriz: "tip domain'i B4 tarzı golden eval bekliyor, şimdilik engineering'in kalibrasyonu ödünç alındı" — E2'ye geçmeden önce bunu biliyor olmak önemli.
-
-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 Client Secret
-989194853860-rhcc16uijd6jurtjdl5f69aaot541ft6.apps.googleusercontent.com Client ID
-
-f9731d3a7d21642d8733404e5fa3c4691007 PUBMED API
-
-
-Mobil girişi yapılacak eposta vb cart curt
-mobil app
-html kodunu object oriented yapma CLEAN KOD import'u düzeltme.Profesyonelleştir, Bir şirketleşme mantığında.
-database'i sor(nerde kodda mı databrickste mi vb kullanıcı vb )
-Domainler genel alan-alt alanlar mıydı?
-Get?help ve language kısmı.
-Local'e taşıma fikri ? API yerine parametre indirme ?
-Kota sınırlaması koyduğumuz kodları düzeltelim. FREE TIER TO PAID TIER mekanizmaları.
-Query ve retrieval mekanizmasını iyileştirmek.!!!
 
 
 
 
 
 
-![alt text](image.png)
-![alt text](image-7.png)
-![alt text](image-14.png)
-![alt text](image-19.png) bu değişikliği engineerde yaparsan eşik_sweep falan bir test yapman lazım. aklında bulunsun çok küçük paylarla kayıp oluyor pozitif sorularda.
+
+
+
+
 
 Çapraz-domain: Gerçek kapasitesi şu anki testle ölçülemedi — ileride agent-tabanlı bir test yöntemiyle (gerçek /sor-stream çağrısı simüle ederek) tekrar bakılmalı, C-revize'nin kapsamı dışına not düşülebilir.(Faithfulness)
 
-
-Sırada: C2.5 — retriever_runner.py'yi rerank'a uydurmak
-
-Aynı C1 deseni: retrieve_et'e reranker desteği ekleyeceğiz, tools.py'den _rerank_ile_sirala'yı import edip (kod tekrarı yapmadan), sonra golden_set_engineering.jsonl üzerinde önce/sonra ölçüp gerçek sayıyı göreceğiz.
-
-Bunu üç adımda yapacağım:
-
-retriever_runner.py'ye _rerank_ile_sirala import'u + retrieve_et'e rerank mantığı (hem hibrit hem dense-only akışına uygulanabilir olacak şekilde).
-run_eval.py'ye --hibrit-mod yanına --rerank-mod (kapali/acik/otomatik) bayrağı.
-Doğrulama koşumları: engineering setinde rerank açık/kapalı karşılaştırması + ai_tech'te regresyon kontrolü (rerank kapalı kalmalı, sıfır fark garantisi).
-
-Hazır mısın, retriever_runner.py değişikliğine geçeyim mi?
-
-Analyzed RRF ranking mekanizması ve sparse retrieval performansını değerlendirdi
-Analyzed RRF ranking mekanizması ve sparse retrieval performansını değerlendirdi
-Bu son çıktı, aslında çok iyi haber — teşhisi netleştirdi ve gördüğümüz "1. sıra değil 2. sıra" durumunun bir bug değil, RRF'nin doğal bir sınırı olduğunu gösterdi. Açıklayayım.
-
-Ne oluyor — sparse, doğru makaleyi neredeyse tamamen buldu
-Sparse'ın top-20'sinin tamamı 2608.09290v2'den — yani "OpenCodeReview" kelimesi bu makalenin hemen her chunk'ında tekrar ediyor (makale kendi sistemine defalarca isimle atıfta bulunuyor, akademik yazıda normal bir şey). BM25 bunu doğru yakaladı: bu terim, bu makaleye o kadar özgü ki, makalenin neredeyse tüm parçaları eşleşme kriterini geçiyor. Bu, C1'in tam olarak var oluş amacı — "OpenCodeReview" gibi özel bir terimi kesin olarak bulmak.
-
-Neden yine de 1. sırayı alamadı — RRF'nin beraberlik (tie) sınırı
-RRF chunk (node) seviyesinde çalışıyor, makale seviyesinde değil. Şu oldu:
-
-Dense'in 1. sırası: 2608.10265v1'in bir chunk'ı → RRF katkısı 1/(60+1) = 0.016393
-Sparse'ın 1. sırası: 2608.09290v2'nin bir chunk'ı → RRF katkısı 1/(60+1) = 0.016393
-İkisi tam eşit — çünkü ikisi de kendi listelerinde 1. sırada ama diğer listede hiç görünmüyorlar (kesişim yok, gördüğümüz gibi). Eşit skorda, sorted() kararlı sıralama yapıyor — yani dict'e önce eklenen (bizim kodda dense önce işleniyor) eşitlikte öne geçiyor. Bu yüzden 2608.10265v1 (yanlış ama tematik olarak benzeyen makale) tesadüfen 1. sırada kaldı, 2608.09290v2 (doğru makale) 2. sıraya düştü — hakkı yenerek değil, kodun eklenme sırasına bağlı bir tesadüfle.
-
-Bu bir bug mu, düzeltmeli miyiz?
-Hayır, düzeltmeye gerek yok — üç sebeple:
-
-metrics.py'nin recall_at_k fonksiyonu, link bazında dedup yapıp top-k içinde arıyor — 1. mi 2. mi olduğu, top-5/top-10 içindeyse recall@5/recall@10 açısından fark etmiyor. B4-4'te bu soru top-10'da hiç yoktu; şimdi 2. sırada — bu mrr metriğini bir miktar etkiler (1. sırada olsa 1.0, 2. sırada 0.5) ama recall'ı etkilemez.
-RRF'nin literatürdeki tasarımı zaten böyle — iki listede de görünen node'lar doğal olarak daha yüksek toplam skor alır (iki katkı toplanır), sadece tek listede rank-1 olan node'lar prensipte eşit güçte sayılır; hangisinin öne çıkacağı gerçek bir "kalite" farkı değil.
-Bunu "düzeltmek" için makale-seviyesinde agregasyon (chunk skorlarını link'e göre toplama) gibi bir ek katman eklenebilir ama bu C2'nin (reranking) işi — roadmap'te zaten var, dense+sparse'ın kabaca sıraladığı adayları cross-encoder ile ince eleyip sık dokuyacağız. C1'in görevi "doğru makaleyi adaylar arasına sokmak", C2'nin görevi "adaylar arasında en iyisini öne çıkarmak" — bu ayrım roadmap'te zaten net.
-Sonuç — C1 kod olarak doğru çalışıyor, teşhis tamamlandı
-Şimdi anekdot değil, nicel ölçüme geçebiliriz. C1.6'ya geçiyoruz.
-
-C1.6 — B4 setlerini hibrit modda koşmak
-Engineering seti — hibrit, filtreli (B4-4b'nin hibrit karşılığı)
-powershell
-python -m golden_eval.run_eval --golden-set golden_eval/golden_set_engineering.jsonl --esik 0.5 --top-k 10 --hibrit --karsilastir golden_eval/baselines/2026-08-16_b4-4b-v2_baseline.json --baseline-kaydet --etiket c1-engineering-hibrit
-ai_tech seti (109 soru) — hibrit, filtreli (B4-2'nin hibrit karşılığı, regresyon kontrolü)
-powershell
-python -m golden_eval.run_eval --golden-set golden_eval/golden_set.jsonl --esik 0.5 --top-k 10 --hibrit --karsilastir golden_eval/baselines/2026-08-16_b4-2_baseline.json --baseline-kaydet --etiket c1-aitech-hibrit
-İkinci komut kritik — hybrid, dense-only'nin zaten iyi çalıştığı ai_tech'i bozmamalı (regresyon yok mu diye kontrol). Beklentim: engineering'de büyük artış, ai_tech'te ya aynı ya da hafif iyileşme (BM25 sistemde ekstra hiç zarar vermemeli, sadece katkı sağlamalı).
-
-İki komutu sırayla çalıştır (golden_set.jsonl 109 soru olduğu için ikinci komut biraz sürer), tam çıktılarını (özellikle === GENEL === ve --- KARŞILAŞTIRMA --- bölümleri) yapıştır.
 
 
 
@@ -880,11 +760,55 @@ Senin senaryonda (bir gün atlanıp ertesi gün 300 news + 100 arXiv birikmesi):
 Bu son düzeltmeyi de ekleyip, tüm embed_ve_kaydet()'in eksiksiz, tek parça halini ister misin — parça parça vermek yerine, karışıklık olmasın diye baştan sona tam fonksiyonu tek seferde yazayım mı?
 # Continue — Nerede Kaldım?
 
-_Son güncelleme: 2026-08-31 (Faz C-revize: C-R1/C-R2/C-R3 kapandı, C-R4/C-R5 sürüyor) · Branch: `umutcanokumus-patch-1`_
+_Son güncelleme: 2026-09-02 (Faz C-test kapandı — sıradaki faz: G0) · Branch: `umutcanokumus-patch-1`_
 
 Bu dosya, bir sonraki oturumun "nerede kaldık" diye sıfırdan sormasına gerek kalmadan
 devam edebilmesi için tutulan el notudur. Teknik detay değil, **karar ve sıra** notudur;
 kod okumanın yerini tutmaz. Kod ile bu dosya çelişirse **kod kazanır**.
+
+---
+
+## ŞU AN NEREDEYİZ (2026-09-02)
+
+**Faz C-test tamamlandı.** İki bölümden oluşuyordu, ikisi de kapandı:
+
+**Bölüm A — teknik borç temizliği (23 madde):** 18 kapandı, 2 zaten düzelmişti,
+1 bonus bulgu (`genelKullanimiYukle` hiç tanımlı değilmiş — önceden var olan bug,
+düzeltildi), 1 kısmen (`image-*.png`'lerin 4'ü hâlâ takipli), 1 açık
+(`belirli_makaleleri_ozetle_async` ölü fonksiyonu duruyor).
+Öne çıkanlar: ölü Bearer admin akışı **tamamen** kaldırıldı (`admin/service.py` silindi,
+6 endpoint + `index.html`'den 154 satır + `admin.js`'den 12 fonksiyon), test paketi D3'e
+uyarlandı, hardcoded e-posta doğrulama linki `BACKEND_BASE_URL`'e çevrildi,
+`.env.example` tamamlandı, dbt projesi (`olist_analytics` → `articles_pipeline`) ve
+`weekly_report_dag` hata bildirimi düzeltildi.
+
+**Bölüm B — 7 kategorilik canlı retrieval test kampanyası:** 6 PASS, 1 FAIL→düzeltildi.
+En önemli bulgu **zamansal sorgular (kategori 4)**: agent'a bugünün tarihi hiç
+enjekte edilmiyordu (canlıda "bu hafta" → 2025-05-19) **ve** `makaleleri_listele`'nin
+`n` güvenlik sınırı `tarih_baslangic` verilince deliniyordu (342 makale / ~225K token).
+İkisi de düzeltildi (`chat/service.py` tarih enjeksiyonu, `chat/retrieval.py`
+`MAKS_SONUC = 50` her zaman) ve canlıda doğrulandı.
+
+**Test paketi durumu (2026-09-02, host):** 73 toplandı → **72 geçti / 1 atlandı /
+0 başarısız / 0 hata**.
+
+**Kanıtlı tam döküm: `FAZ_C_TEST_OZET.md`.**
+
+### Sırada ne var
+
+**G0–G6 (ürünleşme tasarımı).** C-revize'den devreden C-R4 (citation-level grounding)
+ve C-R5 (chunk/embedding re-tuning) hâlâ açık.
+
+Açık kalan üç not (ayrıntısı `FAZ_C_TEST_OZET.md` §5):
+1. Kanıt sentezinin `celisiyor` dalı **unit testle** güvence altına alındı
+   (`tests/test_kanit_sentezi.py`), ama gerçek korpus verisiyle hiç doğrulanmadı —
+   canlı korpusta çelişen kaynak çifti bulunamadı.
+2. "İlkini özetle" tek başına **17 LLM çağrısı / ~21K token** harcıyor (hiyerarşik
+   chunk-bazlı özetleme). Karar: *kalite öncelik, kota riski kabul edilebilir* —
+   kod bilinçli olarak değiştirilmedi.
+3. "Doğrula" mekanizması bir testte (`QuantumCodeGen`) **yanlış pozitif** verdi:
+   bağlamda var olan bir iddiayı kaynaksız işaretledi. Kök neden araştırılmadı,
+   **C-R4 adayı** olarak devredildi.
 
 ---
 
